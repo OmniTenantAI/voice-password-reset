@@ -23,6 +23,7 @@ dotnet run --project src/VoiceReset.Api --launch-profile http
 | `src/VoiceReset.Api/Voice` | ACS webhooks, the call bridge to Voice Live, the agent's prompt and its tool surface. |
 | `src/VoiceReset.Api/Web` | The reset form, and development-only routes for running the journey without a phone. |
 | `tests/VoiceReset.Tests` | Tests of the above. |
+| `scripts/try-it.ps1` | Runs one reset end to end against a local run, with no phone. [docs/TRY-IT-LOCALLY.md](docs/TRY-IT-LOCALLY.md) has the same steps by hand. |
 | `docs/submission.template.json` | The submission fields from the brief, to be completed and shared privately. |
 
 This is an exercise artifact. It is not production-ready and makes no claim to be.

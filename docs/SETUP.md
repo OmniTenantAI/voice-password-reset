@@ -37,7 +37,9 @@ services and the `/dev` routes. Check it with `GET /healthz`.
 ### The journey without a phone
 
 In Development the same tool surface the voice agent uses is reachable over HTTP, so the whole flow,
-including a restart, can be run with no telephony:
+including a restart, can be run with no telephony. [TRY-IT-LOCALLY.md](TRY-IT-LOCALLY.md) has the exact
+commands in order. A call driven this way has no audio process keeping it alive, so the Development
+settings leave an idle call open for an hour (`Recovery:OrphanAfter`) instead of the default 60 seconds.
 
 | Step | Request |
 |---|---|
