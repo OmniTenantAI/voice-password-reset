@@ -1,0 +1,712 @@
+using System.Buffers;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Azure.Core;
+using Microsoft.Extensions.Options;
+using VoiceReset.Api.Recovery;
+using VoiceReset.Api.Services;
+
+namespace VoiceReset.Api.Voice;
+
+/// <summary>Opens the speech-to-speech model's WebSocket for one call.</summary>
+public interface IVoiceConnector
+{
+    Task<WebSocket> ConnectAsync(CancellationToken ct);
+}
+
+public sealed class VoiceLiveConnector(IOptions<VoiceOptions> options, TokenCredential credential) : IVoiceConnector
+{
+    // The handshake carries a credential, so it must never follow a redirect to another host.
+    private static readonly HttpMessageInvoker Handshake = new(new SocketsHttpHandler { AllowAutoRedirect = false });
+
+    public async Task<WebSocket> ConnectAsync(CancellationToken ct)
+    {
+        var voice = options.Value;
+        var host = new Uri(voice.VoiceLiveEndpoint!).Host;
+        var uri = new Uri(
+            $"wss://{host}/voice-live/realtime?api-version={Uri.EscapeDataString(voice.VoiceLiveApiVersion)}&model={Uri.EscapeDataString(voice.VoiceLiveModel)}");
+
+        var socket = new ClientWebSocket();
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(voice.VoiceLiveApiKey))
+            {
+                socket.Options.SetRequestHeader("api-key", voice.VoiceLiveApiKey);
+            }
+            else
+            {
+                // The token is presented once, at the handshake, so each call gets a fresh one.
+                var token = await credential.GetTokenAsync(new TokenRequestContext(["https://ai.azure.com/.default"]), ct);
+                socket.Options.SetRequestHeader("Authorization", "Bearer " + token.Token);
+            }
+
+            await socket.ConnectAsync(uri, Handshake, ct);
+            return socket;
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+}
+
+public sealed class CallBridgeFactory(
+    IVoiceConnector connector,
+    ToolDispatcher tools,
+    RecoveryOrchestrator orchestrator,
+    ICallControl calls,
+    IOptions<VoiceOptions> voice,
+    IOptions<RecoveryOptions> recovery,
+    TimeProvider time,
+    ILogger<CallBridge> log)
+{
+    public CallBridge Create(string sessionId, string? callConnectionId, WebSocket callerSocket) =>
+        new(sessionId, callConnectionId, callerSocket, connector, tools, orchestrator, calls, voice.Value, recovery.Value, time, log);
+}
+
+/// <summary>
+/// One call: caller audio from ACS in, agent audio from Voice Live out, and the model's tool
+/// calls routed to the backend.
+///
+/// Contract:
+/// - Everything here is per call. Nothing is shared between two calls but the services injected.
+/// - Audio is passed through and never stored. No transcript is requested, kept or logged.
+/// - The bridge holds no authority: a tool call is handed to <see cref="ToolDispatcher"/> with the
+///   session id of this connection, and what comes back is all the model is told.
+/// - However the bridge ends, the call is hung up and the recovery session is told the call ended.
+/// </summary>
+public sealed class CallBridge(
+    string sessionId,
+    string? callConnectionId,
+    WebSocket caller,
+    IVoiceConnector connector,
+    ToolDispatcher tools,
+    RecoveryOrchestrator orchestrator,
+    ICallControl calls,
+    VoiceOptions voice,
+    RecoveryOptions recovery,
+    TimeProvider time,
+    ILogger log)
+{
+    private const int BytesPerSecond = 24000 * 2; // 24 kHz, 16-bit mono, both directions
+    private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HangUpMargin = TimeSpan.FromMilliseconds(500);
+
+    private readonly object _sync = new();
+    private readonly SemaphoreSlim _voiceSend = new(1, 1);
+    private readonly SemaphoreSlim _callerSend = new(1, 1);
+    private readonly Channel<Func<CancellationToken, Task>> _work = Channel.CreateUnbounded<Func<CancellationToken, Task>>();
+    private readonly Queue<string?> _pendingResponses = new();
+    private readonly Dictionary<string, string> _functionNames = [];
+    private readonly HashSet<string> _handledCalls = [];
+    private readonly StringBuilder _keypad = new();
+
+    private WebSocket? _voice;
+    private RecoveryState _state = RecoveryState.CollectingIdentifier;
+    private bool _responseActive;
+    private string? _unconfirmedRequest;
+    private bool _unconfirmedRetried;
+    private DateTimeOffset _playbackEndsAt;
+    private DateTimeOffset _lastCallerActivity;
+    private DateTimeOffset? _hangUpAt;
+    private DateTimeOffset? _closingSince;
+    private int _silencePrompts;
+    private string _lastPollStatus = "reset_pending";
+
+    public async Task RunAsync(CancellationToken requestAborted)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
+        var ct = stop.Token;
+        _lastCallerActivity = _playbackEndsAt = time.GetUtcNow();
+
+        try
+        {
+            _voice = await connector.ConnectAsync(ct);
+            await SendVoiceAsync(SessionUpdate(), ct);
+            await RequestResponseAsync(GreetingResponse(), ct);
+
+            var running = new[]
+            {
+                Guarded(PumpCallerAsync, ct),
+                Guarded(PumpAgentAsync, ct),
+                Guarded(PumpWorkAsync, ct),
+                Guarded(WatchAsync, ct),
+            };
+            await Task.WhenAny(running);
+            await stop.CancelAsync();
+            await Task.WhenAll(running);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError("Session {SessionId}: bridge could not start ({Error})", sessionId, ex.GetType().Name);
+        }
+        finally
+        {
+            await stop.CancelAsync();
+            await FinishAsync();
+        }
+    }
+
+    private async Task FinishAsync()
+    {
+        using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        if (callConnectionId is not null)
+        {
+            try
+            {
+                await calls.HangUpAsync(callConnectionId, grace.Token);
+            }
+            catch (Exception)
+            {
+                // The caller hanging up first is the usual reason; the call is gone either way.
+            }
+        }
+
+        _voice?.Dispose();
+        try
+        {
+            await orchestrator.CallEndedAsync(sessionId, grace.Token);
+        }
+        catch (Exception ex)
+        {
+            log.LogError("Session {SessionId}: could not record the call's end ({Error}); the reconciler will", sessionId, ex.GetType().Name);
+        }
+    }
+
+    private async Task Guarded(Func<CancellationToken, Task> pump, CancellationToken ct)
+    {
+        try
+        {
+            await pump(ct);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (WebSocketException)
+        {
+            // A dropped socket ends the call; FinishAsync records it.
+        }
+        catch (Exception ex)
+        {
+            log.LogError("Session {SessionId}: bridge task failed ({Error})", sessionId, ex.GetType().Name);
+        }
+    }
+
+    // ---- caller -> model -------------------------------------------------------------------
+
+    private async Task PumpCallerAsync(CancellationToken ct)
+    {
+        var buffer = new ArrayBufferWriter<byte>(4096);
+        while (await ReceiveTextAsync(caller, buffer, ct))
+        {
+            using var message = JsonDocument.Parse(buffer.WrittenMemory);
+            var root = message.RootElement;
+            var kind = root.TryGetProperty("kind", out var k) ? k.GetString() : null;
+
+            if (kind == "AudioData"
+                && root.TryGetProperty("audioData", out var audio)
+                && audio.TryGetProperty("data", out var data)
+                && data.GetString() is { Length: > 0 } base64)
+            {
+                // Same format on both sides (PCM 24 kHz mono), so the payload passes through untouched.
+                await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
+            }
+            else if (kind == "DtmfData"
+                && root.TryGetProperty("dtmfData", out var dtmf)
+                && dtmf.TryGetProperty("data", out var tone)
+                && tone.GetString() is { Length: > 0 } key)
+            {
+                OnKeypad(key);
+            }
+        }
+    }
+
+    /// <summary>Keypad entry is an alternative to reading the verification code aloud.</summary>
+    private void OnKeypad(string key)
+    {
+        string? complete = null;
+        lock (_sync)
+        {
+            _lastCallerActivity = time.GetUtcNow();
+            _silencePrompts = 0;
+            if (_state != RecoveryState.CodeSent || key == "*")
+            {
+                _keypad.Clear();
+                return;
+            }
+
+            if (key.Length == 1 && char.IsAsciiDigit(key[0]))
+            {
+                _keypad.Append(key);
+            }
+
+            if (_keypad.Length >= recovery.CodeLength || (key == "#" && _keypad.Length > 0))
+            {
+                complete = _keypad.ToString();
+                _keypad.Clear();
+            }
+        }
+
+        if (complete is not null)
+        {
+            _work.Writer.TryWrite(async ct =>
+            {
+                var outcome = await orchestrator.SubmitCodeAsync(sessionId, complete, ct);
+                await AfterOutcomeAsync(outcome, ct);
+                await RequestResponseAsync(
+                    InstructedResponse(AgentPrompt.BackendUpdate("The caller entered the verification code on the keypad. " + outcome.Guidance)), ct);
+            });
+        }
+    }
+
+    // ---- model -> caller -------------------------------------------------------------------
+
+    private async Task PumpAgentAsync(CancellationToken ct)
+    {
+        var buffer = new ArrayBufferWriter<byte>(64 * 1024);
+        while (await ReceiveTextAsync(_voice!, buffer, ct))
+        {
+            using var message = JsonDocument.Parse(buffer.WrittenMemory);
+            var root = message.RootElement;
+            switch (root.TryGetProperty("type", out var type) ? type.GetString() : null)
+            {
+                case "response.audio.delta" when root.TryGetProperty("delta", out var delta) && delta.GetString() is { Length: > 0 } base64:
+                    await SendCallerAsync($$"""{"Kind":"AudioData","AudioData":{"Data":"{{base64}}"},"StopAudio":null}""", ct);
+                    lock (_sync)
+                    {
+                        var seconds = base64.Length * 3.0 / 4.0 / BytesPerSecond;
+                        var now = time.GetUtcNow();
+                        _playbackEndsAt = (_playbackEndsAt > now ? _playbackEndsAt : now) + TimeSpan.FromSeconds(seconds);
+                    }
+
+                    break;
+
+                case "input_audio_buffer.speech_started":
+                    // Barge-in: drop whatever the caller has not heard yet. Voice Live stops generating on its own.
+                    await SendCallerAsync("""{"Kind":"StopAudio","AudioData":null,"StopAudio":{}}""", ct);
+                    lock (_sync)
+                    {
+                        var now = time.GetUtcNow();
+                        _playbackEndsAt = now;
+                        _lastCallerActivity = now;
+                        _silencePrompts = 0;
+                        if (_hangUpAt is not null)
+                        {
+                            // The caller spoke over the goodbye: give the model a chance to answer.
+                            _hangUpAt = null;
+                        }
+                    }
+
+                    break;
+
+                case "input_audio_buffer.speech_stopped":
+                    lock (_sync)
+                    {
+                        _lastCallerActivity = time.GetUtcNow();
+                    }
+
+                    break;
+
+                case "response.created":
+                    lock (_sync)
+                    {
+                        _responseActive = true;
+                        _unconfirmedRequest = null;
+                    }
+
+                    break;
+
+                case "response.output_item.added":
+                case "conversation.item.created":
+                    RememberFunctionName(root);
+                    break;
+
+                case "response.function_call_arguments.done":
+                    if (root.TryGetProperty("call_id", out var callId) && callId.GetString() is { } id)
+                    {
+                        var name = root.TryGetProperty("name", out var n) ? n.GetString() : null;
+                        lock (_sync)
+                        {
+                            name ??= _functionNames.GetValueOrDefault(id);
+                        }
+
+                        var arguments = root.TryGetProperty("arguments", out var a) ? a.GetString() : null;
+                        if (name is not null)
+                        {
+                            QueueToolCall(id, name, arguments);
+                        }
+                    }
+
+                    break;
+
+                case "response.output_item.done":
+                    // Carries the function's name, id and arguments together; covers a missing name above.
+                    if (root.TryGetProperty("item", out var item)
+                        && item.TryGetProperty("type", out var itemType) && itemType.GetString() == "function_call"
+                        && item.TryGetProperty("call_id", out var itemCall) && itemCall.GetString() is { } itemCallId
+                        && item.TryGetProperty("name", out var itemName) && itemName.GetString() is { } functionName)
+                    {
+                        QueueToolCall(itemCallId, functionName, item.TryGetProperty("arguments", out var itemArgs) ? itemArgs.GetString() : null);
+                    }
+
+                    break;
+
+                case "response.done":
+                    await OnResponseFinishedAsync(retryUnconfirmed: false, ct);
+                    break;
+
+                case "error":
+                    // The service's message can echo request content, so only its code is logged.
+                    var code = root.TryGetProperty("error", out var error) && error.TryGetProperty("code", out var c) ? c.GetString() : null;
+                    log.LogWarning("Session {SessionId}: voice service error {Code}", sessionId, code ?? "unknown");
+                    await OnResponseFinishedAsync(retryUnconfirmed: true, ct);
+                    break;
+            }
+        }
+    }
+
+    private void RememberFunctionName(JsonElement root)
+    {
+        if (root.TryGetProperty("item", out var item)
+            && item.TryGetProperty("type", out var type) && type.GetString() == "function_call"
+            && item.TryGetProperty("call_id", out var callId) && callId.GetString() is { } id
+            && item.TryGetProperty("name", out var name) && name.GetString() is { } functionName)
+        {
+            lock (_sync)
+            {
+                _functionNames[id] = functionName;
+            }
+        }
+    }
+
+    private void QueueToolCall(string callId, string name, string? argumentsJson)
+    {
+        lock (_sync)
+        {
+            if (!_handledCalls.Add(callId))
+            {
+                return; // the same call announced by a second event
+            }
+        }
+
+        _work.Writer.TryWrite(ct => HandleToolCallAsync(callId, name, argumentsJson, ct));
+    }
+
+    private async Task HandleToolCallAsync(string callId, string name, string? argumentsJson, CancellationToken ct)
+    {
+        JsonElement arguments = default;
+        if (!string.IsNullOrWhiteSpace(argumentsJson))
+        {
+            try
+            {
+                arguments = JsonSerializer.Deserialize<JsonElement>(argumentsJson);
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        ToolOutcome outcome;
+        try
+        {
+            outcome = await tools.InvokeAsync(sessionId, name, arguments, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogError("Session {SessionId}: tool {Tool} failed ({Error})", sessionId, name, ex.GetType().Name);
+            outcome = ToolOutcome.ServiceUnavailable;
+        }
+
+        log.LogInformation("Session {SessionId}: tool {Tool} -> {Status}", sessionId, name, outcome.Status);
+        await AfterOutcomeAsync(outcome, ct);
+
+        var output = JsonSerializer.Serialize(new { status = outcome.Status, guidance = outcome.Guidance });
+        await SendVoiceAsync(
+            JsonSerializer.Serialize(new { type = "conversation.item.create", item = new { type = "function_call_output", call_id = callId, output } }), ct);
+
+        if (name == ToolDispatcher.EndCall)
+        {
+            // The goodbye has been generated; let the caller hear the end of it, then hang up.
+            lock (_sync)
+            {
+                var now = time.GetUtcNow();
+                _hangUpAt = (_playbackEndsAt > now ? _playbackEndsAt : now) + HangUpMargin;
+            }
+
+            return;
+        }
+
+        await RequestResponseAsync("""{"type":"response.create"}""", ct);
+    }
+
+    private async Task AfterOutcomeAsync(ToolOutcome outcome, CancellationToken ct)
+    {
+        var state = await orchestrator.GetStateAsync(sessionId, ct) ?? RecoveryState.Abandoned;
+        lock (_sync)
+        {
+            _state = state;
+            if (outcome.EndCall)
+            {
+                _closingSince ??= time.GetUtcNow();
+            }
+        }
+    }
+
+    private async Task PumpWorkAsync(CancellationToken ct)
+    {
+        // Tool calls and backend updates run here, one at a time, so the audio loops never wait on them.
+        await foreach (var work in _work.Reader.ReadAllAsync(ct))
+        {
+            await work(ct);
+        }
+    }
+
+    // ---- timers ----------------------------------------------------------------------------
+
+    private async Task WatchAsync(CancellationToken ct)
+    {
+        var lastHeartbeat = time.GetUtcNow();
+        var lastPoll = DateTimeOffset.MinValue;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
+        while (await timer.WaitForNextTickAsync(ct))
+        {
+            var now = time.GetUtcNow();
+            if (now - lastHeartbeat >= HeartbeatEvery)
+            {
+                lastHeartbeat = now;
+                await orchestrator.HeartbeatAsync(sessionId, ct);
+            }
+
+            RecoveryState state;
+            bool hangUp, speaking;
+            DateTimeOffset quietSince;
+            int prompts;
+            lock (_sync)
+            {
+                state = _state;
+                hangUp = (_hangUpAt is { } at && now >= at)
+                    || (_closingSince is { } since && now - since >= ClosingBackstop && now >= _playbackEndsAt);
+                speaking = _responseActive || now < _playbackEndsAt;
+                quietSince = _lastCallerActivity > _playbackEndsAt ? _lastCallerActivity : _playbackEndsAt;
+                prompts = _silencePrompts;
+            }
+
+            if (hangUp)
+            {
+                return; // RunAsync hangs up
+            }
+
+            if (state == RecoveryState.LinkSent)
+            {
+                // The caller is typing in the browser. Silence is expected; the backend watches for the result.
+                if (now - lastPoll >= TimeSpan.FromSeconds(voice.ResetPollSeconds))
+                {
+                    lastPoll = now;
+                    _work.Writer.TryWrite(PollResetAsync);
+                }
+
+                continue;
+            }
+
+            if (!speaking && _closingSince is null && now - quietSince >= TimeSpan.FromSeconds(voice.SilencePromptSeconds))
+            {
+                lock (_sync)
+                {
+                    _silencePrompts++;
+                    _lastCallerActivity = now;
+                }
+
+                var guidance = prompts >= voice.MaxSilencePrompts
+                    ? "The caller has not answered several times. Say you cannot hear them and are ending the call, and that they can call back. Then call end_call."
+                    : "The caller has been silent. Ask briefly whether they are still there, and repeat your last question in one sentence.";
+                if (prompts >= voice.MaxSilencePrompts)
+                {
+                    lock (_sync)
+                    {
+                        _closingSince ??= now;
+                    }
+                }
+
+                await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(guidance)), ct);
+            }
+        }
+    }
+
+    private async Task PollResetAsync(CancellationToken ct)
+    {
+        var outcome = await orchestrator.CheckResetStatusAsync(sessionId, ct);
+        await AfterOutcomeAsync(outcome, ct);
+
+        bool announce;
+        lock (_sync)
+        {
+            // Speak when something changed; "still pending" is silence.
+            announce = outcome.Status != "reset_pending"
+                && (outcome.Status != _lastPollStatus || outcome.Status == "policy_rejected");
+            _lastPollStatus = outcome.Status;
+        }
+
+        if (announce)
+        {
+            log.LogInformation("Session {SessionId}: reset status -> {Status}", sessionId, outcome.Status);
+            await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(outcome.Guidance)), ct);
+        }
+    }
+
+    // ---- responses -------------------------------------------------------------------------
+
+    /// <summary>Asks the model to speak. Only one response can be in flight, so later requests wait their turn.</summary>
+    private async Task RequestResponseAsync(string responseCreateJson, CancellationToken ct)
+    {
+        lock (_sync)
+        {
+            if (_responseActive)
+            {
+                _pendingResponses.Enqueue(responseCreateJson);
+                return;
+            }
+
+            _responseActive = true;
+            _unconfirmedRequest = responseCreateJson;
+            _unconfirmedRetried = false;
+        }
+
+        await SendVoiceAsync(responseCreateJson, ct);
+    }
+
+    private async Task OnResponseFinishedAsync(bool retryUnconfirmed, CancellationToken ct)
+    {
+        string? next = null;
+        lock (_sync)
+        {
+            _responseActive = false;
+
+            // A request refused before its response began (for instance, it raced the caller's
+            // own turn) is sent once more, so a backend update is not silently lost.
+            if (retryUnconfirmed && _unconfirmedRequest is { } lost && !_unconfirmedRetried)
+            {
+                _unconfirmedRetried = true;
+                next = lost;
+            }
+            else if (_pendingResponses.Count > 0)
+            {
+                next = _pendingResponses.Dequeue();
+                _unconfirmedRetried = false;
+            }
+
+            if (next is not null)
+            {
+                _responseActive = true;
+                _unconfirmedRequest = next;
+            }
+        }
+
+        if (next is not null)
+        {
+            await SendVoiceAsync(next, ct);
+        }
+    }
+
+    private string SessionUpdate() => JsonSerializer.Serialize(new
+    {
+        type = "session.update",
+        session = new
+        {
+            modalities = new[] { "text", "audio" },
+            instructions = AgentPrompt.Instructions(recovery.CodeLength),
+            voice = new { name = voice.VoiceName, type = "azure-standard" },
+            input_audio_format = "pcm16",
+            input_audio_sampling_rate = 24000,
+            output_audio_format = "pcm16",
+            turn_detection = new
+            {
+                type = "azure_semantic_vad",
+                silence_duration_ms = 500,
+                interrupt_response = true,
+                create_response = true,
+                auto_truncate = true,
+            },
+            input_audio_noise_reduction = new { type = "azure_deep_noise_suppression" },
+            input_audio_echo_cancellation = new { type = "server_echo_cancellation" },
+            tools = ToolDispatcher.Tools.Select(t => new { type = "function", name = t.Name, description = t.Description, parameters = t.Parameters }),
+            tool_choice = "auto",
+            parallel_tool_calls = false,
+            temperature = 0.6,
+        },
+    });
+
+    private static string GreetingResponse() => JsonSerializer.Serialize(new
+    {
+        type = "response.create",
+        response = new
+        {
+            pre_generated_assistant_message = new
+            {
+                type = "message",
+                role = "assistant",
+                content = new[] { new { type = "text", text = AgentPrompt.Greeting } },
+            },
+        },
+    });
+
+    private static string InstructedResponse(string instructions) =>
+        JsonSerializer.Serialize(new { type = "response.create", response = new { instructions } });
+
+    // ---- sockets ---------------------------------------------------------------------------
+
+    private async Task SendVoiceAsync(string json, CancellationToken ct)
+    {
+        await _voiceSend.WaitAsync(ct);
+        try
+        {
+            await _voice!.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, endOfMessage: true, ct);
+        }
+        finally
+        {
+            _voiceSend.Release();
+        }
+    }
+
+    private async Task SendCallerAsync(string json, CancellationToken ct)
+    {
+        await _callerSend.WaitAsync(ct);
+        try
+        {
+            await caller.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, endOfMessage: true, ct);
+        }
+        finally
+        {
+            _callerSend.Release();
+        }
+    }
+
+    /// <summary>Reads one whole text message. False when the peer closed.</summary>
+    private static async Task<bool> ReceiveTextAsync(WebSocket socket, ArrayBufferWriter<byte> buffer, CancellationToken ct)
+    {
+        while (true)
+        {
+            buffer.Clear();
+            ValueWebSocketReceiveResult result;
+            do
+            {
+                result = await socket.ReceiveAsync(buffer.GetMemory(4096), ct);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    return false;
+                }
+
+                buffer.Advance(result.Count);
+            }
+            while (!result.EndOfMessage);
+
+            if (result.MessageType == WebSocketMessageType.Text && buffer.WrittenCount > 0)
+            {
+                return true;
+            }
+        }
+    }
+}

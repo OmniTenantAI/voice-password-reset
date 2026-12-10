@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "stage": "initial",
+  "submission_id": "REPLACE-with-a-stable-identifier",
+  "phone_e164": "REPLACE-with-the-assigned-toll-free-number",
+  "reset_base_url": "REPLACE-with-https-origin/reset",
+  "repository_url": "REPLACE-with-https://github.com/owner/repository",
+  "commit_sha": "REPLACE-with-the-full-40-hex-sha",
+  "azure_architecture": "ASP.NET Core (.NET 10) on Azure. ACS Call Automation answers the toll-free call and streams bidirectional PCM audio over WebSocket to the service, which bridges it to Azure Voice Live (speech-to-speech with tool calls). A backend state machine on a durable store enforces every step; a separate HTTPS form posts the password to the reset backend only.",
+  "setup_document": "docs/SETUP.md",
+  "video_url": null,
+  "notes": "REPLACE-with-limitations-and-operational-context; never secrets"
+}

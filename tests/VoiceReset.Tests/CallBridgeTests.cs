@@ -1,0 +1,323 @@
+using System.IO.Pipelines;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
+using VoiceReset.Api.Recovery;
+using VoiceReset.Api.Services;
+using VoiceReset.Api.Voice;
+
+namespace VoiceReset.Tests;
+
+/// <summary>
+/// The bridge between two in-memory WebSockets: the test plays ACS on one and the speech model
+/// on the other. This pins the wire messages and the routing; it is not a test against Azure.
+/// </summary>
+public sealed class CallBridgeTests : IAsyncLifetime
+{
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    private readonly Harness _h = new();
+    private WebSocket _acs = null!;
+    private WebSocket _model = null!;
+    private Task _bridge = null!;
+    private string _sessionId = null!;
+
+    public async Task InitializeAsync()
+    {
+        _sessionId = await _h.NewCallAsync();
+        var (bridgeCallerEnd, acs) = SocketPair.Create();
+        var (model, bridgeModelEnd) = SocketPair.Create();
+        _acs = acs;
+        _model = model;
+
+        var bridge = new CallBridge(
+            _sessionId,
+            "conn-" + _sessionId,
+            bridgeCallerEnd,
+            new FixedConnector(bridgeModelEnd),
+            new ToolDispatcher(_h.Orchestrator),
+            _h.Orchestrator,
+            _h.Calls,
+            new VoiceOptions { ResetPollSeconds = 1 },
+            _h.Recovery,
+            TimeProvider.System,
+            NullLogger<CallBridge>.Instance);
+        _bridge = bridge.RunAsync(CancellationToken.None);
+    }
+
+    public async Task DisposeAsync()
+    {
+        _acs.Abort();
+        _model.Abort();
+        await _bridge.WaitAsync(Patience);
+        _h.Dispose();
+    }
+
+    [Fact]
+    public async Task The_session_is_configured_with_the_tools_and_no_transcription_then_greets_with_fixed_text()
+    {
+        using var update = await NextFromBridgeAsync(_model, "session.update");
+        var session = update.RootElement.GetProperty("session");
+
+        var toolNames = session.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
+        Assert.Equal(ToolDispatcher.Tools.Select(t => t.Name), toolNames);
+        Assert.False(session.TryGetProperty("input_audio_transcription", out _));
+        Assert.Contains("Never ask for", session.GetProperty("instructions").GetString());
+
+        // No tool lets the model name a session, and only the first names an account.
+        foreach (var tool in session.GetProperty("tools").EnumerateArray())
+        {
+            var properties = tool.GetProperty("parameters").GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray();
+            Assert.DoesNotContain(properties, p => p.Contains("session"));
+            if (tool.GetProperty("name").GetString() != "start_recovery")
+            {
+                Assert.DoesNotContain(properties, p => p.Contains("account"));
+            }
+        }
+
+        using var greeting = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Equal(
+            AgentPrompt.Greeting,
+            greeting.RootElement.GetProperty("response").GetProperty("pre_generated_assistant_message")
+                .GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task Audio_passes_both_ways_and_a_caller_interruption_flushes_playback()
+    {
+        await FinishGreetingAsync();
+
+        await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"AAAA","silent":false}}""");
+        using var appended = await NextFromBridgeAsync(_model, "input_audio_buffer.append");
+        Assert.Equal("AAAA", appended.RootElement.GetProperty("audio").GetString());
+
+        await SendAsync(_model, """{"type":"response.audio.delta","delta":"BBBB"}""");
+        using var played = await NextAsync(_acs);
+        Assert.Equal("AudioData", played.RootElement.GetProperty("Kind").GetString());
+        Assert.Equal("BBBB", played.RootElement.GetProperty("AudioData").GetProperty("Data").GetString());
+
+        await SendAsync(_model, """{"type":"input_audio_buffer.speech_started"}""");
+        using var stopped = await NextAsync(_acs);
+        Assert.Equal("StopAudio", stopped.RootElement.GetProperty("Kind").GetString());
+    }
+
+    [Fact]
+    public async Task A_tool_call_reaches_the_backend_once_and_only_its_outcome_goes_back()
+    {
+        await FinishGreetingAsync();
+
+        // The same call is announced by two events; it must run once.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.added","item":{"type":"function_call","call_id":"c1","name":"start_recovery"}}""");
+        await SendAsync(_model, """{"type":"response.function_call_arguments.done","call_id":"c1","arguments":"{\"account_identifier\":\"A B 1 2 3 4\"}"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c1","name":"start_recovery","arguments":"{\"account_identifier\":\"A B 1 2 3 4\"}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        using var output = await NextFromBridgeAsync(_model, "conversation.item.create");
+        var item = output.RootElement.GetProperty("item");
+        Assert.Equal("function_call_output", item.GetProperty("type").GetString());
+        Assert.Equal("c1", item.GetProperty("call_id").GetString());
+        using var result = JsonDocument.Parse(item.GetProperty("output").GetString()!);
+        Assert.Equal("code_sent", result.RootElement.GetProperty("status").GetString());
+        Assert.Equal(["status", "guidance"], result.RootElement.EnumerateObject().Select(p => p.Name));
+
+        using var next = await NextFromBridgeAsync(_model, "response.create");
+        Assert.False(next.RootElement.TryGetProperty("response", out _));
+        Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
+        Assert.Equal(1, (await _h.SessionAsync(_sessionId)).ChallengesIssued);
+    }
+
+    [Fact]
+    public async Task A_code_entered_on_the_keypad_is_submitted_by_the_backend()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+
+        foreach (var digit in _h.CodeFor(Harness.Account))
+        {
+            await SendAsync(_acs, """{"kind":"DtmfData","dtmfData":{"data":"DIGIT"}}""".Replace("DIGIT", digit.ToString()));
+        }
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        var instructions = update.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+        Assert.Contains("keypad", instructions);
+        Assert.Contains("The code was accepted", instructions);
+        Assert.Equal(RecoveryState.Verified, (await _h.SessionAsync(_sessionId)).State);
+    }
+
+    [Fact]
+    public async Task While_the_caller_is_in_the_browser_the_backend_announces_the_result_unprompted()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        await CallToolAsync("c2", "submit_verification_code", """{\"code\":\"CODE\"}""".Replace("CODE", _h.CodeFor(Harness.Account)));
+        await CallToolAsync("c3", "request_reset_link", "{}");
+
+        await _h.SubmitFormAsync(Harness.Account);
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        var instructions = update.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+        Assert.StartsWith("Backend update, not said by the caller", instructions);
+        Assert.Contains("confirmed the password reset with a receipt", instructions);
+        Assert.Equal(TicketOutcome.Resolved, Assert.Single(_h.Tickets.Tickets).Ticket.Outcome);
+    }
+
+    [Fact]
+    public async Task End_call_hangs_up_and_records_that_the_call_ended()
+    {
+        await FinishGreetingAsync();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        await _bridge.WaitAsync(Patience);
+
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+        Assert.False((await _h.SessionAsync(_sessionId)).CallActive);
+    }
+
+    [Fact]
+    public async Task A_dropped_call_ends_the_bridge_and_closes_the_session_truthfully()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+
+        _acs.Abort(); // the caller hangs up mid-verification
+        await _bridge.WaitAsync(Patience);
+
+        Assert.Equal(RecoveryState.Abandoned, (await _h.SessionAsync(_sessionId)).State);
+        Assert.Equal(TicketOutcome.Abandoned, Assert.Single(_h.Tickets.Tickets).Ticket.Outcome);
+    }
+
+    private async Task FinishGreetingAsync()
+    {
+        (await NextFromBridgeAsync(_model, "session.update")).Dispose();
+        (await NextFromBridgeAsync(_model, "response.create")).Dispose();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+    }
+
+    /// <summary>Plays the model making one tool call, and waits for the backend's answer to come back.</summary>
+    private async Task CallToolAsync(string callId, string name, string escapedArguments)
+    {
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(
+            _model,
+            """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"ID","name":"NAME","arguments":"ARGS"}}"""
+                .Replace("ID", callId).Replace("NAME", name).Replace("ARGS", escapedArguments));
+        await SendAsync(_model, """{"type":"response.done"}""");
+        (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose();
+        (await NextFromBridgeAsync(_model, "response.create")).Dispose();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+    }
+
+    private static Task SendAsync(WebSocket socket, string json) =>
+        socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, CancellationToken.None);
+
+    private static async Task<JsonDocument> NextFromBridgeAsync(WebSocket socket, string type)
+    {
+        while (true)
+        {
+            var message = await NextAsync(socket);
+            if (message.RootElement.GetProperty("type").GetString() == type)
+            {
+                return message;
+            }
+
+            message.Dispose();
+        }
+    }
+
+    private static async Task<JsonDocument> NextAsync(WebSocket socket)
+    {
+        using var timeout = new CancellationTokenSource(Patience);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[8192];
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await socket.ReceiveAsync(chunk, timeout.Token);
+            buffer.Write(chunk, 0, result.Count);
+        }
+        while (!result.EndOfMessage);
+
+        return JsonDocument.Parse(buffer.ToArray());
+    }
+
+    private sealed class FixedConnector(WebSocket socket) : IVoiceConnector
+    {
+        public Task<WebSocket> ConnectAsync(CancellationToken ct) => Task.FromResult(socket);
+    }
+
+    private static class SocketPair
+    {
+        public static (WebSocket First, WebSocket Second) Create()
+        {
+            var toFirst = new Pipe();
+            var toSecond = new Pipe();
+            var first = WebSocket.CreateFromStream(
+                new Duplex(toFirst.Reader.AsStream(), toSecond.Writer.AsStream()), isServer: true, null, Timeout.InfiniteTimeSpan);
+            var second = WebSocket.CreateFromStream(
+                new Duplex(toSecond.Reader.AsStream(), toFirst.Writer.AsStream()), isServer: false, null, Timeout.InfiniteTimeSpan);
+            return (first, second);
+        }
+    }
+
+    private sealed class Duplex(Stream read, Stream write) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            read.ReadAsync(buffer, cancellationToken);
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            read.ReadAsync(buffer, offset, count, cancellationToken);
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await write.WriteAsync(buffer, cancellationToken);
+            await write.FlushAsync(cancellationToken);
+        }
+
+        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            await write.WriteAsync(buffer.AsMemory(offset, count), cancellationToken);
+            await write.FlushAsync(cancellationToken);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => read.Read(buffer, offset, count);
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            write.Write(buffer, offset, count);
+            write.Flush();
+        }
+
+        public override void Flush() => write.Flush();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                read.Dispose();
+                write.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}

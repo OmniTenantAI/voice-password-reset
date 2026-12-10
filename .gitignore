@@ -1,0 +1,16 @@
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# The local session store
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Never commit a completed submission or local secrets
+submission.json
+appsettings.*.local.json
+.env
