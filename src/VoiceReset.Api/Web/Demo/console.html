@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Voice password reset: demo console</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/demo/console.css">
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1>Voice password reset <span>demo console</span></h1>
+    <p class="lede">This page stands in for the phone call. There is no audio and no Azure here: you press the
+      tools the voice agent would call. The backend that decides what happens, and the reset form, are the real code.</p>
+  </div>
+  <dl class="build" id="build"></dl>
+</header>
+
+<p class="banner" id="error" role="alert" hidden></p>
+
+<main class="grid">
+  <section class="panel" aria-labelledby="call-title">
+    <div class="panel-head">
+      <h2 id="call-title">The call</h2>
+      <span class="pill" id="call-pill">No call</span>
+    </div>
+
+    <div class="row">
+      <button type="button" class="primary" id="start-call">Start a call</button>
+      <button type="button" id="hang-up" disabled>Caller hangs up</button>
+    </div>
+
+    <p class="hint" id="hint">Start a call to begin.</p>
+
+    <h3>What the caller says</h3>
+    <form class="say" id="account-form" autocomplete="off">
+      <label for="account">Account identifier</label>
+      <div class="row">
+        <input id="account" name="account" list="account-list" maxlength="64" placeholder="AB1234" spellcheck="false" disabled>
+        <button type="submit" class="tool" data-tool disabled>Say it <code>start_recovery</code></button>
+      </div>
+      <datalist id="account-list"></datalist>
+    </form>
+    <form class="say" id="code-form" autocomplete="off">
+      <label for="code">Verification code, in digits or words</label>
+      <div class="row">
+        <input id="code" name="code" maxlength="80" placeholder="from the inbox" spellcheck="false" disabled>
+        <button type="submit" class="tool" data-tool disabled>Read it out <code>submit_verification_code</code></button>
+      </div>
+    </form>
+
+    <h3>What the agent can also propose</h3>
+    <div class="tools">
+      <button type="button" class="tool" data-tool="resend_code" disabled>Send a new code <code>resend_code</code></button>
+      <button type="button" class="tool" data-tool="request_reset_link" disabled>Send the reset link <code>request_reset_link</code></button>
+      <button type="button" class="tool" data-tool="check_reset_status" disabled>Ask the reset system <code>check_reset_status</code></button>
+      <button type="button" class="tool" data-tool="cancel_recovery" disabled>Caller wants to stop <code>cancel_recovery</code></button>
+      <button type="button" class="tool" data-tool="end_call" disabled>Say goodbye <code>end_call</code></button>
+    </div>
+    <form class="say" id="escalate-form">
+      <label for="reason">Hand over to a human</label>
+      <div class="row">
+        <select id="reason" disabled></select>
+        <button type="submit" class="tool" data-tool disabled>Escalate <code>escalate</code></button>
+      </div>
+    </form>
+    <label class="check"><input type="checkbox" id="auto" checked> After the link is sent, check the reset system
+      every few seconds, as the service does on a real call</label>
+  </section>
+
+  <section class="panel" aria-labelledby="transcript-title">
+    <div class="panel-head">
+      <h2 id="transcript-title">Transcript</h2>
+    </div>
+    <p class="note">What is said, what the agent proposes, and what the backend answers. The agent is told what
+      to say; it never decides what happened.</p>
+    <ol class="transcript" id="transcript" aria-live="polite"></ol>
+  </section>
+
+  <div class="stack">
+  <section class="panel" aria-labelledby="inbox-title">
+    <div class="panel-head">
+      <h2 id="inbox-title">The caller's inbox</h2>
+      <span class="pill quiet" id="inbox-account">no account</span>
+    </div>
+    <p class="note">The stand-in mailbox the caller reads in their own browser. The service never sees it:
+      the caller reads the code aloud and opens the link themselves.</p>
+    <ul class="inbox" id="inbox"></ul>
+    <p class="note">The reset form opens in a tab of its own. The password goes from that tab to the reset
+      backend and nowhere else: not through the call, the agent or this console.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="state-title">
+    <div class="panel-head">
+      <h2 id="state-title">What the backend holds</h2>
+      <span class="pill quiet" id="state-pill">no session</span>
+    </div>
+    <ol class="steps" id="steps"></ol>
+    <dl class="facts" id="facts"></dl>
+
+    <h3>Support ticket</h3>
+    <div id="ticket"></div>
+
+    <h3>Stand-in accounts</h3>
+    <ul class="accounts" id="accounts"></ul>
+  </section>
+  </div>
+</main>
+
+<section class="more">
+  <details>
+    <summary>Things to try</summary>
+    <ul>
+      <li><strong>Out of order.</strong> Press "Send the reset link" before the code is verified. The answer is
+        <code>not_available</code> and nothing is sent.</li>
+      <li><strong>Half a code.</strong> Read out "four two". The answer is <code>need_full_code</code> and no attempt is used.</li>
+      <li><strong>Two wrong codes.</strong> Read out 000001, then 000002. The second closes the recovery with an escalation ticket.</li>
+      <li><strong>An account that does not exist.</strong> Say ZZ9999. The call sounds the same; the inbox stays empty,
+        and only this console shows that the session is a decoy.</li>
+      <li><strong>A weak password.</strong> Type <code>short1</code> in the reset form. The agent learns the reason, never what was typed.</li>
+      <li><strong>A locked account.</strong> Use CD5678 and watch it unlock when the reset is confirmed.</li>
+      <li><strong>Hang up after the link.</strong> Then finish the form. The backend still records the outcome.</li>
+      <li><strong>Restart the service.</strong> Stop it after the link is sent and start it again. The session and its step
+        are still there. The stand-in inbox and reset backend keep their state in memory, so the agent can only say the
+        result is unknown, and the recovery closes as unconfirmed rather than guessing.</li>
+    </ul>
+  </details>
+  <details>
+    <summary>The tool surface the model is given</summary>
+    <dl class="surface" id="surface"></dl>
+  </details>
+</section>
+
+<script src="/demo/console.js"></script>
+</body>
+</html>

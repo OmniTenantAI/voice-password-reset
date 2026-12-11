@@ -16,6 +16,7 @@ before relying on any part of it.
 | Call bridge (ACS audio to Voice Live, tool routing, barge-in, hang-up) | Tested between two in-memory WebSockets with the test playing ACS and the model. **Never run against Azure.** |
 | ACS webhooks (incoming call, callbacks, token validation) | Compiles against `Azure.Communication.CallAutomation` 1.6.1. Tests pin the Event Grid handshake and that unsigned or secret-less requests are refused. Answering a call has **never run against Azure.** |
 | Adapters for the interviewer's mock identity, reset and ticket services | **Do not exist.** The mock contract has not been supplied. The service runs only with its in-process stand-ins (`Mocks:Enabled=true`). |
+| Demo console (`/demo`, Development only) | Tests pin what it is served with and every `/dev` answer it reads. Driven by hand in a browser on a local run. Its script is not executed by any test. |
 | Container image | Built and run locally with the stand-ins: health, a tool call, the form and the store on the mounted volume. Never deployed. |
 
 The wire shapes for ACS audio streaming and Voice Live come from Microsoft's documentation and the
@@ -32,14 +33,24 @@ dotnet run --project src/VoiceReset.Api --launch-profile http
 ```
 
 `dotnet run` starts on `http://localhost:5080` in the Development environment, which enables the stand-in
-services and the `/dev` routes. Check it with `GET /healthz`.
+services, the `/dev` routes and the demo console. Check it with `GET /healthz`.
 
 ### The journey without a phone
 
 In Development the same tool surface the voice agent uses is reachable over HTTP, so the whole flow,
-including a restart, can be run with no telephony. [TRY-IT-LOCALLY.md](TRY-IT-LOCALLY.md) has the exact
-commands in order. A call driven this way has no audio process keeping it alive, so the Development
-settings leave an idle call open for an hour (`Recovery:OrphanAfter`) instead of the default 60 seconds.
+including a restart, can be run with no telephony. There are three ways in, all over the same routes:
+
+- **The demo console,** `http://localhost:5080/demo`: a page with the call, the caller's inbox and the
+  backend's state side by side. Each button proposes one tool call. It has no password field; the reset
+  form opens in a tab of its own.
+- **The script,** `scripts/try-it.ps1`.
+- **By hand,** with the commands in [TRY-IT-LOCALLY.md](TRY-IT-LOCALLY.md).
+
+The console and the `/dev` routes are mapped together (`Mocks:DevEndpoints`) and have no authentication.
+The console's session view shows whether an account exists, which a caller is never told.
+
+A call driven this way has no audio process keeping it alive, so the Development settings leave an idle
+call open for an hour (`Recovery:OrphanAfter`) instead of the default 60 seconds.
 
 | Step | Request |
 |---|---|
@@ -48,7 +59,7 @@ settings leave an idle call open for an hour (`Recovery:OrphanAfter`) instead of
 | Read the mock inbox | `GET /dev/inbox/{account}` (stand-in accounts: `AB1234`, and `CD5678` which starts locked) |
 | Open the reset form | the link from the inbox, `GET /reset?token=...` |
 | Hang up | `POST /dev/calls/{sessionId}/hangup` |
-| Inspect | `GET /dev/calls/{sessionId}`, `GET /dev/tickets` |
+| Inspect | `GET /dev/calls/{sessionId}`, `GET /dev/tickets`, `GET /dev/accounts`, `GET /dev/tools` |
 
 Tools: `start_recovery {"account_identifier"}`, `submit_verification_code {"code"}`, `resend_code`,
 `request_reset_link`, `check_reset_status`, `escalate {"reason"}`, `cancel_recovery`, `end_call`.
@@ -202,7 +213,8 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 
 | Date (UTC) | What was run | Result |
 |---|---|---|
-| 2026-12-10 | `dotnet test` | 84 passed, 0 failed |
+| 2026-12-10 | `dotnet test` | 99 passed, 0 failed |
+| 2026-12-10 | Demo console driven in a browser on a local run: out-of-order call, success with a rejected password first, unknown account with a partial and two wrong codes, `end_call`, and the service stopped and restarted after the link was sent | each status shown as answered; ticket and unlock shown; the page reported the outage, then found the session again and showed `status_unknown` |
 | 2026-12-10 | Mutation check: removed the "verified before link" guard | 3 tests failed, as they should; guard restored |
 | 2026-12-10 | Mutation check: removed the request-URL log filter | the log test failed, as it should; filter restored |
 | 2026-12-10 | Local run, journey over `/dev` and the form: out-of-order call, partial code, weak password, success | statuses `not_available`, `need_full_code`, `policy_rejected`, `reset_confirmed`; one ticket, Resolved, with a receipt |

@@ -116,6 +116,17 @@ public sealed class TelephonyHostTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/dev/inbox/AB1234")).StatusCode);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/demo")]
+    [InlineData("/demo/console.js")]
+    [InlineData("/dev/tools")]
+    [InlineData("/dev/accounts")]
+    public async Task The_demo_console_is_absent_wherever_the_dev_routes_are(string path)
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync(path)).StatusCode);
+    }
+
     private Task<HttpResponseMessage> PostJsonAsync(string path, string json, string? secret = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StringContent(json, Encoding.UTF8, "application/json") };

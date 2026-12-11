@@ -16,4 +16,9 @@
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The demo console's page, compiled in so it is served only by the routes that are mapped for it. -->
+    <EmbeddedResource Include="Web\Demo\*.*" LogicalName="demo/%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

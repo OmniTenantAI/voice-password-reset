@@ -18,6 +18,22 @@ dotnet run --project src/VoiceReset.Api --launch-profile http
 
 Leave that terminal open. It is ready when it prints `Now listening on: http://localhost:5080`.
 
+## The visual way: the demo console
+
+Open http://localhost:5080/demo in a browser. The page shows the call, the caller's inbox and what the
+backend holds, side by side:
+
+1. Press **Start a call**.
+2. Type `AB1234` under "Account identifier" and press **Say it**.
+3. In the inbox, press **Read this code to the agent**, then **Read it out**.
+4. Press **Send the reset link**.
+5. In the inbox, press **Open the reset form in a new tab**, type a new password there, and come back.
+6. Within a few seconds the transcript shows `reset_confirmed` and the ticket appears. Press **Say goodbye**.
+
+Every button stays available during a call, so anything can be pressed out of order; "Things to try" at
+the foot of the page lists the cases worth showing. The page stands in for the phone call only: it has
+no audio, and no password field.
+
 ## The quick way: one script
 
 `scripts/try-it.ps1` runs every step below for you and can be run as often as you like. From the

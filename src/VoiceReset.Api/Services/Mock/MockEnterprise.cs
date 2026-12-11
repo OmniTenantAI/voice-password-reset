@@ -205,6 +205,18 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
         }
     }
 
+    /// <summary>The synthetic accounts and whether each is locked now.</summary>
+    public IReadOnlyList<(string Identifier, bool Locked)> Accounts
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _accounts.Select(account => (account.Key, account.Value.Locked))];
+            }
+        }
+    }
+
     private static PolicyViolation? CheckPolicy(string account, string password)
     {
         if (password.Length < 12)

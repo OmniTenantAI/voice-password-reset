@@ -79,6 +79,7 @@ if (voice.TelephonyConfigured)
 if (mocks is { Enabled: true, DevEndpoints: true })
 {
     app.MapDevEndpoints();
+    app.MapDemoConsole();
 }
 
 app.Run();
