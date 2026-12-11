@@ -50,7 +50,9 @@ including a restart, can be run with no telephony. There are three ways in, all 
 The console and the `/dev` routes are mapped together (`Mocks:DevEndpoints`). In Development they are open.
 Anywhere else the service refuses to start unless `Mocks:DevKey` is set, and then every `/dev` route answers 401
 without the key (`x-dev-key` header, or the cookie set by `/demo/unlock`). `/demo/inbox` is the stand-in mailbox
-a caller on a real phone call reads their code and link from.
+a caller on a real phone call reads their code and link from. It is behind the key too unless `Mocks:OpenInbox`
+is set, which lifts the key from that page, the account list and the mailboxes only
+(`/demo/inbox/accounts`, `/demo/inbox/{account}/messages`); the console and every `/dev` route keep it.
 The console's session view shows whether an account exists, which a caller is never told.
 
 A call driven this way has no audio process keeping it alive, so the Development settings leave an idle
@@ -109,8 +111,13 @@ The hosted demo is not connected to the interviewer's mock services. It knows on
 links go to the stand-in inbox, not to the interviewer's mock inbox, so a call that waits for a code there will
 not receive one.
 
-To complete a journey against it, open `/demo/unlock` on the service's address, enter the dev key, and read the
-code and the link at `/demo/inbox`. The same data is at `GET /dev/inbox/{account}` with the `x-dev-key` header.
+To complete a journey against it, open `/demo/inbox` on the service's address, pick the account, and read the
+code and the link there while on the call. The hosted demo runs with `Mocks__OpenInbox=true`, so that page needs
+no key. That is a deliberate trade for a demo on synthetic accounts: anyone who has the address can read the
+codes and reset links sent to the two stand-in accounts, and so reset a stand-in password. The page's ticket list
+stays empty without the key.
+
+The console at `/demo` and every `/dev` route still need the dev key (`/demo/unlock`, or the `x-dev-key` header).
 The key is shared separately; it is not in this repository or in the submission.
 
 This stands in for the mock recovery channel and does not replace it. The stand-ins run inside this service's
@@ -208,6 +215,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Mocks__Enabled` | Allow the in-process stand-ins for any service that has no `Enterprise__*__BaseUrl`. |
 | `Mocks__DevEndpoints` | Expose `/dev` and the demo pages. Open in Development; elsewhere they need `Mocks__DevKey`. Ignored unless every service is a stand-in. |
 | `Mocks__DevKey` | Key for `/dev` and the demo pages, at least 16 characters. Required outside Development. Supply it from a secret store. |
+| `Mocks__OpenInbox` | `true` serves the caller's inbox (`/demo/inbox`, the account list and each stand-in mailbox) without the dev key. Default `false`. Nothing else is opened. |
 | `Mocks__Accounts` | Stand-in accounts; a trailing `!` marks one that starts locked. |
 | `Mocks__ResetBaseUrl` | Where the stand-in issuer points reset links. |
 | `Voice__PublicBaseUrl` | This service's public HTTPS origin. ACS calls back to it. |
@@ -357,3 +365,5 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-11 | `dotnet test` after adding the HTTP adapters for the enterprise services and the configuration switch | 186 passed, 0 failed |
 | 2026-12-11 | Mutation checks on the adapters: believed `verified` on a failure status; logged the request body; mapped the dev routes with real services configured | 1, 1 and 5 tests failed, as they should; each change restored |
 | 2026-12-11 | Local run as Production with the three `Enterprise__*__BaseUrl` settings pointing at hosts that do not exist | started; `/healthz` showed `recovery` and `tickets` as `http`; `/dev` and the demo pages 404 even with the key; the form answered "We could not confirm what happened" and did not claim a submission; no password, link token or credential in the log. **No real enterprise service was called.** |
+| 2026-12-11 | `dotnet test` after adding `Mocks:OpenInbox` and the inbox's own read routes | 204 passed, 0 failed |
+| 2026-12-11 | Mutation check: served the inbox without the key regardless of `Mocks:OpenInbox` | 4 tests failed, as they should; check restored |

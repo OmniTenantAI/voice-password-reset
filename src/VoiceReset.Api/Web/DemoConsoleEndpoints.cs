@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
+using VoiceReset.Api.Services.Mock;
 
 namespace VoiceReset.Api.Web;
 
@@ -10,6 +12,9 @@ namespace VoiceReset.Api.Web;
 /// Contract:
 /// - With a dev key configured, every page and script here redirects to the unlock page until
 ///   the browser holds the cookie it sets. The stylesheet and the unlock page itself are open.
+/// - Mocks:OpenInbox lifts the key from the inbox only: its page, its script, the account list
+///   and each stand-in mailbox. The console and every /dev route keep the key.
+/// - The inbox's data routes only read, and answer 401 where the page would redirect.
 /// - No page here handles a password: the reset form opens in a tab of its own.
 /// </summary>
 public static class DemoConsoleEndpoints
@@ -35,8 +40,25 @@ public static class DemoConsoleEndpoints
                 : Results.Redirect(UnlockPath));
         locked.MapGet("", (HttpContext context) => Asset(context, "console.html", "text/html; charset=utf-8", PagePolicy));
         locked.MapGet("/console.js", (HttpContext context) => Asset(context, "console.js", "text/javascript; charset=utf-8", PagePolicy));
-        locked.MapGet("/inbox", (HttpContext context) => Asset(context, "inbox.html", "text/html; charset=utf-8", PagePolicy));
-        locked.MapGet("/inbox.js", (HttpContext context) => Asset(context, "inbox.js", "text/javascript; charset=utf-8", PagePolicy));
+
+        var inboxPages = app.MapGroup("/demo").AddEndpointFilter(async (context, next) =>
+            InboxAllowed(context.HttpContext) ? await next(context) : Results.Redirect(UnlockPath));
+        inboxPages.MapGet("/inbox", (HttpContext context) => Asset(context, "inbox.html", "text/html; charset=utf-8", PagePolicy));
+        inboxPages.MapGet("/inbox.js", (HttpContext context) => Asset(context, "inbox.js", "text/javascript; charset=utf-8", PagePolicy));
+
+        var inboxData = app.MapGroup("/demo/inbox").AddEndpointFilter(async (context, next) =>
+        {
+            if (!InboxAllowed(context.HttpContext))
+            {
+                return Results.Unauthorized();
+            }
+
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
+            return await next(context);
+        });
+        inboxData.MapGet("/accounts", (MockEnterprise enterprise) =>
+            enterprise.Accounts.Select(account => new { account.Identifier, account.Locked }));
+        inboxData.MapGet("/{account}/messages", (string account, MockEnterprise enterprise) => enterprise.ReadInbox(account));
 
         app.MapGet(UnlockPath, (HttpContext context, DevAccess access) =>
             access.Allows(context.Request)
@@ -65,6 +87,10 @@ public static class DemoConsoleEndpoints
             return Results.Redirect("/demo");
         }).RequireRateLimiting(ResetFormEndpoints.RateLimitPolicy);
     }
+
+    private static bool InboxAllowed(HttpContext context) =>
+        context.RequestServices.GetRequiredService<IOptions<MockOptions>>().Value.OpenInbox
+        || context.RequestServices.GetRequiredService<DevAccess>().Allows(context.Request);
 
     private static IResult UnlockPage(HttpContext context, bool refused)
     {

@@ -99,6 +99,81 @@ public sealed partial class DevAccessTests : IDisposable
         Assert.Equal("/demo/unlock", response.Headers.Location!.OriginalString);
     }
 
+    [Theory]
+    [InlineData("/demo/inbox/accounts")]
+    [InlineData("/demo/inbox/AB1234/messages")]
+    public async Task The_inbox_data_is_refused_without_the_key_and_served_with_it(string path)
+    {
+        using var client = Client();
+        var keyed = new HttpRequestMessage(HttpMethod.Get, path);
+        keyed.Headers.Add("x-dev-key", Key);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(keyed)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/demo/inbox")]
+    [InlineData("/demo/inbox.js")]
+    [InlineData("/demo/inbox/accounts")]
+    [InlineData("/demo/inbox/AB1234/messages")]
+    public async Task An_open_inbox_is_served_without_the_key(string path)
+    {
+        using var factory = Host("Production", Key, openInbox: true);
+        using var client = Client(factory);
+
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
+    }
+
+    [Theory]
+    [InlineData("GET", "/dev/accounts", HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "/dev/inbox/AB1234", HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "/dev/tickets", HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "/dev/tools", HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "/dev/calls", HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "/dev/calls/00000000000000000000000000000000", HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "/dev/calls/00000000000000000000000000000000/hangup", HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "/dev/calls/00000000000000000000000000000000/audio", HttpStatusCode.Unauthorized)]
+    [InlineData("POST", "/dev/calls/00000000000000000000000000000000/tools/resend_code", HttpStatusCode.Unauthorized)]
+    [InlineData("GET", "/demo", HttpStatusCode.Redirect)]
+    [InlineData("GET", "/demo/console.js", HttpStatusCode.Redirect)]
+    public async Task An_open_inbox_opens_nothing_else(string method, string path, HttpStatusCode expected)
+    {
+        using var factory = Host("Production", Key, openInbox: true);
+        using var client = Client(factory);
+
+        var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_open_inbox_shows_what_the_issuer_sent_and_takes_no_writes()
+    {
+        using var factory = Host("Production", Key, openInbox: true);
+        using var caller = Client(factory);
+        using var agent = Client(factory);
+        agent.DefaultRequestHeaders.Add("x-dev-key", Key);
+        var sessionId = (await (await agent.PostAsync("/dev/calls", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetString();
+        await agent.PostAsJsonAsync($"/dev/calls/{sessionId}/tools/start_recovery", new { account_identifier = "AB1234" });
+
+        var accounts = await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/accounts");
+        var messages = await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/AB1234/messages");
+        var unknown = await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/ZZ9999/messages");
+
+        Assert.Equal(2, accounts.GetArrayLength());
+        Assert.Matches(@"\b\d{6}\b", Assert.Single(messages.EnumerateArray()).GetProperty("body").GetString()!);
+        Assert.Equal(0, unknown.GetArrayLength());
+        foreach (var method in new[] { HttpMethod.Post, HttpMethod.Put, HttpMethod.Delete })
+        {
+            var write = await caller.SendAsync(new HttpRequestMessage(method, "/demo/inbox/AB1234/messages"));
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, write.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task The_unlock_page_posts_only_to_itself_and_runs_no_script()
     {
@@ -219,25 +294,30 @@ public sealed partial class DevAccessTests : IDisposable
         Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/demo/unlock")).StatusCode);
     }
 
-    private HttpClient Client(bool cookies = false) => _factory.CreateClient(new WebApplicationFactoryClientOptions
-    {
-        AllowAutoRedirect = false,
-        HandleCookies = cookies,
-        BaseAddress = new Uri("https://localhost"),
-    });
+    private HttpClient Client(bool cookies = false) => Client(_factory, cookies);
 
-    private WebApplicationFactory<Program> Host(string environment, string? key) =>
+    private static HttpClient Client(WebApplicationFactory<Program> factory, bool cookies = false) =>
+        factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            HandleCookies = cookies,
+            BaseAddress = new Uri("https://localhost"),
+        });
+
+    private WebApplicationFactory<Program> Host(string environment, string? key, bool openInbox = false) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment(environment);
             host.UseSetting("Mocks:Enabled", "true");
             host.UseSetting("Mocks:DevEndpoints", "true");
             host.UseSetting("Mocks:DevKey", key);
+            host.UseSetting("Mocks:OpenInbox", openInbox ? "true" : "false");
             host.UseSetting("Store:Path", _dbPath);
         });
 
-    // A route as the script writes it: a quoted or template string that starts with /dev/ or /healthz.
-    [GeneratedRegex(@"['`](/(?:dev/[^'`\s]*|healthz))['`]")]
+    // A route as the script writes it: a quoted or template string that starts with /dev/,
+    // /demo/inbox/ or /healthz.
+    [GeneratedRegex(@"['`](/(?:dev/[^'`\s]*|demo/inbox/[^'`\s]*|healthz))['`]")]
     private static partial Regex ApiPathPattern();
 
     [GeneratedRegex(@"\$\{[^}]+\}")]

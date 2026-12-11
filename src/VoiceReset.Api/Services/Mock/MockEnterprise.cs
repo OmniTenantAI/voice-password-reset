@@ -23,6 +23,13 @@ public sealed class MockOptions
     /// </summary>
     public string? DevKey { get; set; }
 
+    /// <summary>
+    /// Serve the caller's inbox page, the account list and each stand-in mailbox without the dev
+    /// key, so a caller needs only the address. Anyone who can reach the service can then read the
+    /// codes and reset links sent to the synthetic accounts. Everything else stays behind the key.
+    /// </summary>
+    public bool OpenInbox { get; set; }
+
     /// <summary>Synthetic accounts the stand-in issuer knows. A trailing "!" marks an account that starts locked.</summary>
     public string[] Accounts { get; set; } = ["AB1234", "CD5678!"];
 

@@ -2,6 +2,7 @@
 
 // The caller's inbox for a real phone call: the stand-in mailbox of one synthetic account, and the
 // tickets recorded so far. It only reads. Server data reaches the page through textContent only.
+// The mailbox may be served without the demo key; the tickets never are, so they are optional here.
 
 const STORE_KEY = 'voicereset.inbox.account';
 const POLL_MS = 2000;
@@ -16,9 +17,10 @@ function el(tag, className, text) {
   return node;
 }
 
-async function read(path) {
+async function read(path, optional) {
   const response = await fetch(path, { cache: 'no-store' });
   if (response.status === 401) {
+    if (optional) return null;
     // The access cookie is gone: back to the unlock page.
     location.assign('/demo/unlock');
     throw new Error('the demo key is needed again');
@@ -70,8 +72,8 @@ function renderInbox(account, messages) {
 }
 
 function renderTickets(tickets) {
-  $('tickets').dataset.empty = 'None yet.';
-  const newestFirst = [...tickets].reverse();
+  $('tickets').dataset.empty = tickets ? 'None yet.' : 'Shown only in a browser that holds the demo key.';
+  const newestFirst = [...(tickets || [])].reverse();
   paint('tickets', newestFirst, () => newestFirst.map((ticket) => {
     const card = el('li', 'ticket');
     card.append(el('span', 'ref', ticket.reference),
@@ -94,9 +96,9 @@ function renderAccounts(accounts) {
 async function refresh() {
   const account = $('account').value;
   const [accounts, tickets, messages] = await Promise.all([
-    read('/dev/accounts'),
-    read('/dev/tickets'),
-    account ? read(`/dev/inbox/${encodeURIComponent(account)}`) : [],
+    read('/demo/inbox/accounts'),
+    read('/dev/tickets', true),
+    account ? read(`/demo/inbox/${encodeURIComponent(account)}/messages`) : [],
   ]);
   renderAccounts(accounts);
   renderTickets(tickets);
@@ -110,7 +112,7 @@ function poll() {
 
 async function main() {
   try {
-    const [health, accounts] = await Promise.all([read('/healthz'), read('/dev/accounts')]);
+    const [health, accounts] = await Promise.all([read('/healthz'), read('/demo/inbox/accounts')]);
     const build = [
       ['commit', String(health.commit).slice(0, 12)],
       ['telephony', health.telephony ? 'configured' : 'not configured'],
