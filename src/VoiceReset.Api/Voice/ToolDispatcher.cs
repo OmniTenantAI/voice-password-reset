@@ -1,5 +1,6 @@
 using System.Text.Json;
 using VoiceReset.Api.Recovery;
+using VoiceReset.Api.Web;
 
 namespace VoiceReset.Api.Voice;
 
@@ -10,7 +11,7 @@ public sealed record ToolDefinition(string Name, string Description, object Para
 /// an account: the session comes from the connection being served, never from an argument.
 /// A tool call is a proposal; <see cref="RecoveryOrchestrator"/> decides whether it happens.
 /// </summary>
-public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator)
+public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace? trace = null)
 {
     public const string EndCall = "end_call";
 
@@ -52,7 +53,14 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator)
         new(EndCall, "Hang up after you have said goodbye.", NoParameters),
     ];
 
-    public Task<ToolOutcome> InvokeAsync(string sessionId, string name, JsonElement arguments, CancellationToken ct) => name switch
+    public async Task<ToolOutcome> InvokeAsync(string sessionId, string name, JsonElement arguments, CancellationToken ct)
+    {
+        var outcome = await DispatchAsync(sessionId, name, arguments, ct);
+        trace?.Record(sessionId, Tools.Any(tool => tool.Name == name) ? name : "unknown", outcome.Status);
+        return outcome;
+    }
+
+    private Task<ToolOutcome> DispatchAsync(string sessionId, string name, JsonElement arguments, CancellationToken ct) => name switch
     {
         "start_recovery" => orchestrator.StartRecoveryAsync(sessionId, Text(arguments, "account_identifier"), ct),
         "submit_verification_code" => orchestrator.SubmitCodeAsync(sessionId, Text(arguments, "code"), ct),

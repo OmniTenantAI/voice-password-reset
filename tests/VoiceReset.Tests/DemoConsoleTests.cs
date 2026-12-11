@@ -202,6 +202,28 @@ public sealed partial class DemoConsoleTests : IDisposable
     }
 
     [Fact]
+    public async Task The_dev_view_lists_a_calls_tool_calls_by_name_and_status_and_never_their_arguments()
+    {
+        var sessionId = (await StartCallAsync()).GetProperty("sessionId").GetString()!;
+
+        await ToolAsync(sessionId, "request_reset_link");
+        await ToolAsync(sessionId, "start_recovery", new { account_identifier = "AB1234" });
+        await ToolAsync(sessionId, "submit_verification_code", new { code = "42" });
+        await ToolAsync(sessionId, "no_such_tool_6f1c", new { code = "135790" });
+
+        var view = await GetAsync($"/dev/calls/{sessionId}");
+        var tools = view.GetProperty("tools").EnumerateArray()
+            .Select(entry => entry.GetProperty("tool").GetString() + ":" + entry.GetProperty("status").GetString())
+            .ToArray();
+
+        Assert.Equal(
+            ["request_reset_link:not_available", "start_recovery:code_sent", "submit_verification_code:need_full_code", "unknown:unknown_tool"],
+            tools);
+        Assert.DoesNotContain("135790", view.GetRawText());
+        Assert.DoesNotContain("6f1c", view.GetRawText());
+    }
+
+    [Fact]
     public async Task A_call_that_does_not_exist_and_a_malformed_body_are_refused()
     {
         var sessionId = (await StartCallAsync()).GetProperty("sessionId").GetString()!;

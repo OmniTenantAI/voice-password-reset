@@ -101,7 +101,7 @@ public static class DevEndpoints
             return Results.NoContent();
         });
 
-        dev.MapGet("/calls/{sessionId}", async (string sessionId, ISessionStore store, IOptions<RecoveryOptions> options, CancellationToken ct) =>
+        dev.MapGet("/calls/{sessionId}", async (string sessionId, ISessionStore store, IOptions<RecoveryOptions> options, ToolTrace trace, CancellationToken ct) =>
             await store.GetAsync(sessionId, ct) is { } session
                 ? Results.Ok(new
                 {
@@ -119,6 +119,7 @@ public static class DevEndpoints
                     session.Unlocked,
                     session.TicketSettled,
                     session.TicketReference,
+                    tools = trace.For(sessionId),
                 })
                 : Results.NotFound());
     }

@@ -43,9 +43,24 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
         "reset_pending",
         "The reset has not completed yet. Tell the caller to take their time. Do not say it succeeded or failed.");
 
-    public static ToolOutcome PolicyRejected(string safeDescription) => new(
+    /// <summary>
+    /// The reason comes from this fixed list, chosen by the backend's rejection code. The
+    /// backend's own description is shown on the reset form only: free text from another system
+    /// could quote what was typed, so none of it reaches the model.
+    /// </summary>
+    public static ToolOutcome PolicyRejected(string violationCode) => new(
         "policy_rejected",
-        $"The reset form did not accept the new password: {safeDescription} Ask the caller to choose a different one in the browser form. Do not ask what they typed.");
+        $"The reset form did not accept the new password: {PolicyReason(violationCode)} Ask the caller to choose a different one in the browser form. Do not ask what they typed.");
+
+    private static string PolicyReason(string violationCode) => violationCode.ToLowerInvariant().Replace('-', '_').Replace('.', '_') switch
+    {
+        "too_short" => "It was too short.",
+        "too_long" => "It was too long.",
+        "needs_letter_and_digit" => "It needs at least one letter and one number.",
+        "contains_account" => "It must not contain the account identifier.",
+        "reused" or "previously_used" => "It has been used before.",
+        _ => "It did not meet the password rules shown on the form.",
+    };
 
     public static readonly ToolOutcome UnlockPending = new(
         "confirmation_pending",

@@ -6,6 +6,7 @@ using Azure.Communication.CallAutomation;
 using Azure.Core;
 using Azure.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using VoiceReset.Api.Recovery;
@@ -125,7 +126,34 @@ public static class VoiceModule
         var log = loggers.CreateLogger("VoiceReset.Api.Voice.IncomingCall");
         var voice = options.Value;
 
-        using var body = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
+        // This route is read before any credential is checked (the handshake carries none), so
+        // what an unauthenticated sender can make it do is bounded: a small body, and 400 for
+        // anything that is not a list of events.
+        if (request.ContentLength > MaxEventBytes)
+        {
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        }
+
+        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        {
+            limit.MaxRequestBodySize = MaxEventBytes;
+        }
+
+        JsonDocument parsed;
+        try
+        {
+            parsed = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
+        }
+        catch (JsonException)
+        {
+            return Results.BadRequest();
+        }
+        catch (BadHttpRequestException)
+        {
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        }
+
+        using var body = parsed;
         if (body.RootElement.ValueKind != JsonValueKind.Array)
         {
             return Results.BadRequest();
@@ -133,8 +161,8 @@ public static class VoiceModule
 
         foreach (var gridEvent in body.RootElement.EnumerateArray())
         {
-            var eventType = gridEvent.TryGetProperty("eventType", out var t) ? t.GetString() : null;
-            if (!gridEvent.TryGetProperty("data", out var data))
+            var eventType = Text(gridEvent, "eventType");
+            if (gridEvent.ValueKind != JsonValueKind.Object || !gridEvent.TryGetProperty("data", out var data))
             {
                 continue;
             }
@@ -142,7 +170,9 @@ public static class VoiceModule
             if (eventType == "Microsoft.EventGrid.SubscriptionValidationEvent")
             {
                 // The subscription handshake. It grants nothing: events still need the secret below.
-                return Results.Ok(new { validationResponse = data.GetProperty("validationCode").GetString() });
+                return Text(data, "validationCode") is { } validationCode
+                    ? Results.Ok(new { validationResponse = validationCode })
+                    : Results.BadRequest();
             }
 
             if (eventType != "Microsoft.Communication.IncomingCall")
@@ -155,9 +185,9 @@ public static class VoiceModule
                 return Results.Unauthorized();
             }
 
-            var eventId = gridEvent.TryGetProperty("id", out var i) ? i.GetString() : null;
-            var context = data.TryGetProperty("incomingCallContext", out var c) ? c.GetString() : null;
-            var correlationId = data.TryGetProperty("correlationId", out var r) ? r.GetString() : null;
+            var eventId = Text(gridEvent, "id");
+            var context = Text(data, "incomingCallContext");
+            var correlationId = Text(data, "correlationId");
             if (eventId is null || context is null || correlationId is null)
             {
                 continue;
@@ -205,6 +235,13 @@ public static class VoiceModule
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogError("Session {SessionId}: could not answer ({Error})", session.Id, ex.GetType().Name);
+                if ((await store.GetAsync(session.Id, ct))?.CallConnectionId is not null)
+                {
+                    // Another event for the same call won the race to answer it. That call is
+                    // live and keeps its session; only this duplicate is dropped.
+                    continue;
+                }
+
                 registry.Release(session.Id);
                 await orchestrator.CallEndedAsync(session.Id, ct);
             }
@@ -295,6 +332,15 @@ public static class VoiceModule
             registry.Release(sessionId);
         }
     }
+
+    private const int MaxEventBytes = 64 * 1024;
+
+    private static string? Text(JsonElement element, string property) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty(property, out var value)
+        && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static bool SecretMatches(HttpRequest request, string? expected)
     {

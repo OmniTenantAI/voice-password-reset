@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -104,6 +105,7 @@ public sealed class CallBridge(
     private readonly Dictionary<string, string> _functionNames = [];
     private readonly HashSet<string> _handledCalls = [];
     private readonly StringBuilder _keypad = new();
+    private DateTimeOffset _lastKeyAt;
 
     private WebSocket? _voice;
     private RecoveryState _state = RecoveryState.CollectingIdentifier;
@@ -226,9 +228,11 @@ public sealed class CallBridge(
             if (kind == "AudioData"
                 && root.TryGetProperty("audioData", out var audio)
                 && audio.TryGetProperty("data", out var data)
-                && data.GetString() is { Length: > 0 } base64)
+                && data.GetString() is { Length: > 0 } base64
+                && Base64.IsValid(base64))
             {
                 // Same format on both sides (PCM 24 kHz mono), so the payload passes through untouched.
+                // Only base64 passes: the payload is written into a JSON event and must not be able to add to it.
                 Interlocked.Increment(ref _callerAudioMessages);
                 await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
             }
@@ -248,7 +252,17 @@ public sealed class CallBridge(
         string? complete = null;
         lock (_sync)
         {
-            _lastCallerActivity = time.GetUtcNow();
+            var now = time.GetUtcNow();
+
+            // A pause means the caller gave up on that entry. Its keys are a fragment, and a
+            // fragment must not be joined to the next entry and submitted as an attempt.
+            if (now - _lastKeyAt > TimeSpan.FromSeconds(voice.KeypadIdleSeconds))
+            {
+                _keypad.Clear();
+            }
+
+            _lastKeyAt = now;
+            _lastCallerActivity = now;
             _silencePrompts = 0;
             if (_state != RecoveryState.CodeSent || key == "*")
             {
@@ -291,7 +305,7 @@ public sealed class CallBridge(
             var root = message.RootElement;
             switch (root.TryGetProperty("type", out var type) ? type.GetString() : null)
             {
-                case "response.audio.delta" when root.TryGetProperty("delta", out var delta) && delta.GetString() is { Length: > 0 } base64:
+                case "response.audio.delta" when root.TryGetProperty("delta", out var delta) && delta.GetString() is { Length: > 0 } base64 && Base64.IsValid(base64):
                     await SendCallerAsync($$"""{"Kind":"AudioData","AudioData":{"Data":"{{base64}}"},"StopAudio":null}""", ct);
                     lock (_sync)
                     {
@@ -468,6 +482,9 @@ public sealed class CallBridge(
         lock (_sync)
         {
             _state = state;
+
+            // Keys pressed before this outcome belong to the step it answered.
+            _keypad.Clear();
             if (outcome.EndCall)
             {
                 _closingSince ??= time.GetUtcNow();
@@ -488,7 +505,8 @@ public sealed class CallBridge(
 
     private async Task WatchAsync(CancellationToken ct)
     {
-        var lastHeartbeat = time.GetUtcNow();
+        var startedAt = time.GetUtcNow();
+        var lastHeartbeat = startedAt;
         var lastPoll = DateTimeOffset.MinValue;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
         while (await timer.WaitForNextTickAsync(ct))
@@ -517,6 +535,27 @@ public sealed class CallBridge(
             if (hangUp)
             {
                 return; // RunAsync hangs up
+            }
+
+            if (now - startedAt >= TimeSpan.FromSeconds(voice.MaxCallSeconds))
+            {
+                // No call lasts for ever, whatever the caller does to keep it open. Once closing
+                // has begun, the backstop above hangs up even if the model never says goodbye.
+                bool announce;
+                lock (_sync)
+                {
+                    announce = _closingSince is null;
+                    _closingSince ??= now;
+                }
+
+                if (announce)
+                {
+                    log.LogInformation("Session {SessionId}: call reached its time limit", sessionId);
+                    await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(
+                        "This call has reached its time limit. Say so in one sentence, say the caller can call back to start again, then say goodbye and call end_call.")), ct);
+                }
+
+                continue;
             }
 
             if (state == RecoveryState.LinkSent)

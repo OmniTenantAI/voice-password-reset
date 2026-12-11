@@ -61,6 +61,15 @@ public sealed class RecoverySession
 
     public DateTimeOffset? LinkSentAt { get; set; }
 
+    /// <summary>
+    /// When the issuer was first asked for a reset link. Set before the request, so it is known
+    /// even when the answer never arrived: from then on a link may be out.
+    /// </summary>
+    public DateTimeOffset? LinkRequestedAt { get; set; }
+
+    /// <summary>True once the issuer was asked to start a recovery, whether or not it answered.</summary>
+    public bool StartAttempted { get; set; }
+
     public bool CallActive { get; set; } = true;
 
     /// <summary>Touched while a process is serving the call's audio. A stale value on an active call means that process died.</summary>

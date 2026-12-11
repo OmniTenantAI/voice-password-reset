@@ -80,6 +80,28 @@ public sealed class TelephonyHostTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("""[{"id":"1","eventType":"Microsoft.EventGrid.SubscriptionValidationEvent","data":{}}]""")]
+    [InlineData("""[{"id":"1","eventType":"Microsoft.EventGrid.SubscriptionValidationEvent","data":{"validationCode":7}}]""")]
+    [InlineData("""[1,"x",null]""")]
+    [InlineData("""[{"id":7,"eventType":7,"data":7}]""")]
+    [InlineData("""{"not":"an array"}""")]
+    [InlineData("""[{"id":"1","eventType":"Microsoft.Commun""")]
+    public async Task A_malformed_event_is_refused_without_a_server_error(string body)
+    {
+        var response = await PostJsonAsync("/api/events/incoming-call", body);
+
+        Assert.True((int)response.StatusCode is 200 or 400, $"Answered {(int)response.StatusCode}.");
+    }
+
+    [Fact]
+    public async Task An_oversized_event_body_is_refused()
+    {
+        var response = await PostJsonAsync("/api/events/incoming-call", "[\"" + new string('a', 200_000) + "\"]");
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+    }
+
     [Fact]
     public async Task Events_of_other_types_are_acknowledged_and_ignored()
     {

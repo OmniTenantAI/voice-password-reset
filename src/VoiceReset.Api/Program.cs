@@ -44,6 +44,10 @@ if (devRoutes
 }
 
 builder.Services.AddSingleton<DevAccess>();
+if (devRoutes)
+{
+    builder.Services.AddSingleton<ToolTrace>();
+}
 
 var voice = builder.Services.AddVoice(builder.Configuration);
 

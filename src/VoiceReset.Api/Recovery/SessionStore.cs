@@ -31,6 +31,12 @@ public interface ISessionStore
 
     /// <summary>True the first time an event id is seen, false for every redelivery.</summary>
     Task<bool> TryMarkEventProcessedAsync(string eventId, CancellationToken ct);
+
+    /// <summary>Records that this session's challenge is now the newest one for the identifier.</summary>
+    Task ClaimChallengeAsync(string accountIdentifier, string sessionId, int ordinal, CancellationToken ct);
+
+    /// <summary>True while no later challenge, from any session, has been claimed for the identifier.</summary>
+    Task<bool> HoldsChallengeAsync(string accountIdentifier, string sessionId, int ordinal, CancellationToken ct);
 }
 
 /// <summary>
@@ -67,6 +73,11 @@ public sealed class SqliteSessionStore : ISessionStore
             CREATE TABLE IF NOT EXISTS processed_events (
                 id      TEXT PRIMARY KEY,
                 seen_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS challenges (
+                account    TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                ordinal    INTEGER NOT NULL
             );
             """);
     }
@@ -147,6 +158,32 @@ public sealed class SqliteSessionStore : ISessionStore
         insert.Parameters.AddWithValue("$id", eventId);
         insert.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
         return Task.FromResult(insert.ExecuteNonQuery() == 1);
+    }
+
+    public Task ClaimChallengeAsync(string accountIdentifier, string sessionId, int ordinal, CancellationToken ct)
+    {
+        using var connection = Open();
+        using var upsert = connection.CreateCommand();
+        upsert.CommandText = """
+            INSERT INTO challenges (account, session_id, ordinal) VALUES ($account, $session, $ordinal)
+            ON CONFLICT (account) DO UPDATE SET session_id = excluded.session_id, ordinal = excluded.ordinal;
+            """;
+        upsert.Parameters.AddWithValue("$account", accountIdentifier);
+        upsert.Parameters.AddWithValue("$session", sessionId);
+        upsert.Parameters.AddWithValue("$ordinal", ordinal);
+        upsert.ExecuteNonQuery();
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> HoldsChallengeAsync(string accountIdentifier, string sessionId, int ordinal, CancellationToken ct)
+    {
+        using var connection = Open();
+        using var select = connection.CreateCommand();
+        select.CommandText = "SELECT 1 FROM challenges WHERE account = $account AND session_id = $session AND ordinal = $ordinal;";
+        select.Parameters.AddWithValue("$account", accountIdentifier);
+        select.Parameters.AddWithValue("$session", sessionId);
+        select.Parameters.AddWithValue("$ordinal", ordinal);
+        return Task.FromResult(select.ExecuteScalar() is not null);
     }
 
     private SqliteConnection Open()

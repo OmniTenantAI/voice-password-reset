@@ -46,6 +46,12 @@ public sealed class VoiceOptions
     /// <summary>Seconds between status checks while the caller is in the browser.</summary>
     public int ResetPollSeconds { get; set; } = 5;
 
+    /// <summary>Seconds without a key press after which a partly keyed code is discarded.</summary>
+    public int KeypadIdleSeconds { get; set; } = 5;
+
+    /// <summary>Longest a call may last. At the limit the agent says so and the call is ended.</summary>
+    public int MaxCallSeconds { get; set; } = 1500;
+
     /// <summary>Calls served at once by this instance. Further calls are declined rather than degrading the rest.</summary>
     public int MaxConcurrentCalls { get; set; } = 20;
 

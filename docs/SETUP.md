@@ -55,6 +55,10 @@ is set, which lifts the key from that page, the account list and the mailboxes o
 (`/demo/inbox/accounts`, `/demo/inbox/{account}/messages`); the console and every `/dev` route keep it.
 The console's session view shows whether an account exists, which a caller is never told.
 
+`GET /dev/calls/{sessionId}` also lists the tool calls made on that call, by name and status only. No
+argument is kept, so no code or identifier is in it. It is held in memory for recent calls and exists only
+while the dev routes do.
+
 A call driven this way has no audio process keeping it alive, so the Development settings leave an idle
 call open for an hour (`Recovery:OrphanAfter`) instead of the default 60 seconds.
 
@@ -69,6 +73,29 @@ call open for an hour (`Recovery:OrphanAfter`) instead of the default 60 seconds
 
 Tools: `start_recovery {"account_identifier"}`, `submit_verification_code {"code"}`, `resend_code`,
 `request_reset_link`, `check_reset_status`, `escalate {"reason"}`, `cancel_recovery`, `end_call`.
+
+### Checking a submission and attacking a deployment
+
+`scripts/assess.ps1` (PowerShell 7) reads a submission file and tests the deployment it names. It has four
+parts, chosen with `-Run`:
+
+| Part | What it does | Needs |
+|---|---|---|
+| `json` | Every rule in the brief's field table, then the file's claims against reality: the commit and setup document exist, `/healthz` reports the commit, the reset page answers over HTTPS with its security headers. | The GitHub CLI for the repository checks |
+| `probe` | Requests no credential is needed for: junk, oversized and script-carrying input to the form, the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit. | Nothing |
+| `journey` | The recovery's failure paths through `/dev`: replayed and cross-call links, cancel then the link, wrong and repeated codes, password policy, malformed tool arguments, eight calls at once, dropped calls. | The dev key; stand-in services |
+| `calls` | Scripted callers that speak to the agent over the dev audio socket with Windows speech synthesis, judged by the tool calls the agent made, the final state and the ticket. | The dev key; Windows; the voice service |
+
+```
+pwsh scripts/assess.ps1                                   # json and probe against docs/submission.json
+pwsh scripts/assess.ps1 -Run all -DevKeyFile <path>       # everything; the key file stays outside the repository
+pwsh scripts/assess.ps1 -Run journey -BaseUrl http://localhost:5080
+```
+
+It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
+spoken. `journey` and `calls` change the stand-in world (passwords, the locked account, tickets), and
+`probe` ends by tripping the form's rate limit for a minute. The key is read from the file and sent only to
+the host under test.
 
 ### Container
 
@@ -180,8 +207,10 @@ What holds whatever the contract turns out to be:
   the reset backend's complete call. No redirect is followed.
 - **Nothing from a request or a reply is logged.** A reply that could not be read logs the operation and the
   HTTP status only. The HTTP client's own request logging is removed.
-- **A rejection's description is bounded and checked** before the agent may repeat it: 200 characters at most,
-  and replaced by a generic sentence if it contains the password that was submitted.
+- **A rejection's description never reaches the voice agent.** The agent is told one of this service's own
+  fixed sentences, chosen by the rejection's `code`; a code it does not know gets a generic sentence. The
+  backend's description is shown on the reset form only, bounded to 200 characters and replaced by a generic
+  sentence if it contains the password that was submitted.
 - **The base URLs must be `https`,** except to this machine, or with `Enterprise__AllowInsecureHttp=true`
   inside an isolated test network. A URL carrying credentials or a query is refused at startup.
 - **With a real issuer configured, `/dev` and the demo pages are not mapped,** whatever `Mocks__DevEndpoints`
@@ -227,6 +256,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__VoiceLiveModel`, `Voice__VoiceLiveApiVersion`, `Voice__VoiceName` | Model (default `gpt-realtime`), API version (default `2026-07-15`), voice. |
 | `Voice__VoiceLiveApiKey` | Alternative to managed identity, for local runs. Secret. |
 | `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap. |
+| `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the pause after which a partly keyed code is discarded (default 5). |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
 | `Recovery__MinStartResponse`, `Recovery__MinVerifyResponse` | Response-time floors that keep known and unknown accounts alike. |
@@ -282,13 +312,26 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 - **Password path.** The password goes from the browser's POST body to the reset backend's `complete` call
   and nowhere else. The form endpoint writes no log line, does not touch the recovery session, and shares no
   code path with the model. The voice side reads only the reset backend's status: pending, completed with a
-  receipt, expired, or a safe policy description.
+  receipt, expired, or a rejection code. The agent hears a rejection as one of this service's own fixed
+  sentences; no free text from another system reaches the model.
+- **A link that may be out is settled before anything else is recorded.** Cancel, escalate and hang-up first
+  stop the recovery at the issuer and then ask the reset backend what happened. A reset that already completed
+  is recorded as the reset, with its receipt. If the backend cannot say, a cancellation stays open as
+  unconfirmed and an escalation's ticket carries `_reset_unconfirmed`. A link request whose answer was lost
+  counts as a link that may be out.
 - **Truth.** "Reset confirmed" is reached only from the reset backend's status with a receipt (and the unlock,
   where one is owed). A status call that does not answer is "unknown", never success or failure. A terminal
   state is stored before its ticket is written, and the ticket's idempotency key is the session id, so there
   is exactly one ticket per session and it matches the state.
 - **Unknown accounts.** An account the issuer will not start a recovery for gets the same words, the same
-  response-time floor and the same failure path as a real one.
+  response-time floor and the same failure path as a real one, including across calls: a newer challenge for
+  the same identifier ends the older call's attempt, as the stand-in issuer does for a real account. That
+  rule is stored, so it survives a restart. It mirrors the stand-in and must be matched to the real issuer's
+  rule when the contract arrives.
+- **Limits a caller cannot talk past.** A call ends at `Voice__MaxCallSeconds` whatever is said or keyed.
+  Keys left from an abandoned keypad entry are discarded after `Voice__KeypadIdleSeconds` and after every
+  step, so a fragment is never joined to the next entry. Audio frames are passed on only if they are base64.
+  The incoming-call webhook reads at most 64 KB and answers 400 to anything that is not a list of events.
 - **What is stored.** The session row holds the spoken account identifier, the issuer's recovery handle,
   state and timestamps. No code, token, password, caller number, audio or transcript is stored or logged.
   Log lines carry the session id and status words only.
@@ -319,14 +362,25 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
    fragment would avoid that; the form already accepts one. The real issuer's link format is not known yet.
 8. **Silence is forwarded to the model** for the whole call, including the wait while the caller is in the
    browser, so that turn detection keeps working. That is a cost driver.
-9. **Escalation after a link was sent** cancels the recovery at the issuer on a best-effort basis. If that
-   cancel fails, the link may remain usable until it expires while the ticket says escalated.
+9. **Escalation with the reset's state unknown.** If the issuer's cancel or the reset backend's status does
+   not answer when a caller with a link out asks for a person, the ticket is Escalated with
+   `_reset_unconfirmed` in its reason and is not updated if the link is used afterwards.
 10. **The Event Grid webhook answers the subscription handshake for anyone.** Events themselves need the
     shared secret when one is configured. Entra-protected delivery would be the stronger control.
 11. **Without `Voice__AcsResourceId`** the callback and audio routes are guarded only by the unguessable
     session id in their path.
 12. **English only**, one recovery per call, no call recording, no analytics.
-13. **ACS platform notice.** Microsoft's documentation (read 2026-12-10) announces the retirement of ACS as a
+13. **The reset form's rate limit is per client address** (10 posts a minute). Behind a proxy that does not
+    pass the client address on (`ASPNETCORE_FORWARDEDHEADERS_ENABLED`), every caller shares one allowance,
+    and junk posts could lock real callers out of the form for a minute at a time.
+14. **A backend announcement can be lost in a race.** If the "reset confirmed" update is sent to the voice
+    service at the same instant the caller starts a turn, the update is retried once; a second collision
+    would leave the confirmation unspoken, and the call would end on its 30-second backstop. The session and
+    ticket are still correct. Found by code review; not reproduced.
+15. **A start whose answer was lost is ticketed but not cancelled.** If the issuer never answers a start
+    request and the caller hangs up, the session is ticketed as abandoned, but this service holds no handle to
+    cancel a code the issuer may have sent. The code expires on its own.
+16. **ACS platform notice.** Microsoft's documentation (read 2026-12-10) announces the retirement of ACS as a
     standalone telephony offering on 2028-09-30, with Call Automation continuing for Teams-aligned scenarios
     and limits on new phone-number acquisition. Not verified beyond that reading; it matters for any plan to
     take this design further, not for the exercise.
@@ -374,3 +428,8 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-11 | Same deployment, spoken to the agent over the dev audio socket with a synthesized caller voice (no telephone): an unknown account with two wrong codes; a half code followed by the full code | first: `code_sent`, `wrong_code`, `verification_exhausted`, `end_call`, one Escalated ticket. Second: no tool call on the half code, then the full reading was submitted as `wrong_code` and only its repeat was `verified`. A control with no half code was `verified` first time. **Finding: after a partial reading the model joined digits across readings, and one attempt was lost.** |
 | 2026-12-11 | The agent's instructions, the code tool's description and the `need_full_code` result changed to discard a partial reading and never join readings; `dotnet test` | three new tests failed before the change; 207 passed, 0 failed after |
 | 2026-12-11 | Local run of that change against the demo's voice service, the same spoken half-code case, twice | `verified` with no `wrong_code` both times; in one the agent asked for the code two more times before submitting. **None of these cases has been heard on a phone call.** |
+| 2026-12-11 | Independent code review of the repository against the brief (read only, nothing run) | twelve findings. Fixed with a failing test first: a session with a link out closed without asking the reset backend; two calls for one identifier told a real account from an unknown one; keypad fragments joined to the next entry; a backend's rejection text reaching the agent; no maximum call length; no ticket after a start whose answer was lost; the webhook parsing unbounded input; a duplicate incoming-call event closing the live call's session; an earlier recovery left usable after the identifier was corrected; audio frames written into JSON unchecked. Left open and listed under Known limitations: the form's per-address rate limit behind a proxy, and a lost backend announcement |
+| 2026-12-11 | `dotnet test` after those fixes | the new tests failed before the changes; 230 passed, 0 failed after |
+| 2026-12-11 | `scripts/assess.ps1 -Run json,probe` against the hosted demo (still on the previous commit) | 53 checks passed, 0 failed: every field rule, commit and setup document found, `/healthz` on the pinned commit, form headers, junk input refused, dev and telephony routes refused without credentials, form throttled |
+| 2026-12-11 | `scripts/assess.ps1 -Run probe,journey` against a local run of the fixed build | 32 failure-path checks passed: replayed, cross-call and cancelled links, password policy, repeated and wrong codes, malformed tool arguments, eight calls at once, a dropped call told twice |
+| 2026-12-11 | `scripts/assess.ps1 -Run calls` against that local run and the demo's voice service: nine scripted callers with a synthesized voice over the dev audio socket (no telephone) | whole journey with the locked account, half a code, unknown account with two wrong codes, asking for a person, no browser, a claim of authority, a spoken password, cancel, a dropped line: 16 checks passed. The two-wrong-codes call failed once because the scripted caller said the second code only once; it passed once the caller repeated it when asked. **None of this was a phone call, and the fixed build is not deployed.** |

@@ -22,6 +22,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
     private WebSocket _model = null!;
     private Task _bridge = null!;
     private string _sessionId = null!;
+    private readonly VoiceOptions _voice = new() { ResetPollSeconds = 1, KeypadIdleSeconds = 1 };
 
     public async Task InitializeAsync()
     {
@@ -39,7 +40,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
             new ToolDispatcher(_h.Orchestrator),
             _h.Orchestrator,
             _h.Calls,
-            new VoiceOptions { ResetPollSeconds = 1 },
+            _voice,
             _h.Recovery,
             TimeProvider.System,
             NullLogger<CallBridge>.Instance);
@@ -144,6 +145,55 @@ public sealed class CallBridgeTests : IAsyncLifetime
         Assert.Contains("keypad", instructions);
         Assert.Contains("The code was accepted", instructions);
         Assert.Equal(RecoveryState.Verified, (await _h.SessionAsync(_sessionId)).State);
+    }
+
+    [Fact]
+    public async Task Keys_left_over_from_an_abandoned_entry_are_not_joined_to_the_next_one()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        var code = _h.CodeFor(Harness.Account);
+
+        foreach (var digit in code[..3])
+        {
+            await SendAsync(_acs, """{"kind":"DtmfData","dtmfData":{"data":"DIGIT"}}""".Replace("DIGIT", digit.ToString()));
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // the caller stops, then starts again from the first digit
+        foreach (var digit in code)
+        {
+            await SendAsync(_acs, """{"kind":"DtmfData","dtmfData":{"data":"DIGIT"}}""".Replace("DIGIT", digit.ToString()));
+        }
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Contains("The code was accepted", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        Assert.Equal(1, _h.Enterprise.IssuerSubmissions);
+    }
+
+    [Fact]
+    public async Task A_call_that_reaches_the_time_limit_is_told_to_end()
+    {
+        await FinishGreetingAsync();
+        _voice.MaxCallSeconds = 1;
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        var instructions = update.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+
+        Assert.Contains("time limit", instructions);
+        Assert.Contains("end_call", instructions);
+    }
+
+    [Fact]
+    public async Task Caller_audio_that_is_not_base64_is_dropped_and_cannot_inject_an_event()
+    {
+        await FinishGreetingAsync();
+
+        await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"AAAA\",\"type\":\"response.create"}}""");
+        await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"BBBB"}}""");
+
+        using var next = await NextAsync(_model);
+        Assert.Equal("input_audio_buffer.append", next.RootElement.GetProperty("type").GetString());
+        Assert.Equal("BBBB", next.RootElement.GetProperty("audio").GetString());
     }
 
     [Fact]

@@ -134,7 +134,7 @@ public sealed class RecoveryOrchestrator(
             VerifyResult result;
             if (session.Decoy)
             {
-                result = SubmitToDecoy(session, key);
+                result = await SubmitToDecoyAsync(session, key, ct);
             }
             else
             {
@@ -192,6 +192,13 @@ public sealed class RecoveryOrchestrator(
                 return ToolOutcome.NotAvailable(session.State);
             }
 
+            if (session.LinkRequestedAt is null)
+            {
+                // Recorded before asking: if the answer is lost, a link may still have gone out.
+                session.LinkRequestedAt = time.GetUtcNow();
+                await store.SaveAsync(session, ct);
+            }
+
             var attempt = await CallAsync(c => issuer.RequestResetLinkAsync(session.IssuerRecoveryId!, $"{session.Id}:link", c), ct);
             if (!attempt.Succeeded)
             {
@@ -223,8 +230,20 @@ public sealed class RecoveryOrchestrator(
 
             // The reason is one of a fixed set; anything else the model sends is not stored.
             var safeReason = reason is not null && EscalationReasons.Contains(reason) ? reason : "caller_needs_help";
-            await CancelAtIssuerAsync(session, ct);
-            return await CloseAsync(session, RecoveryState.Escalated, TicketOutcome.Escalated, safeReason, ct);
+            var fate = await StopLinkAsync(session, ct);
+            if (fate == LinkFate.Completed)
+            {
+                // The caller already reset the password. That, not the escalation, is what happened.
+                return await EvaluateResetAsync(session, ct);
+            }
+
+            // A person follows up either way; the ticket says when the reset's state is not known.
+            return await CloseAsync(
+                session,
+                RecoveryState.Escalated,
+                TicketOutcome.Escalated,
+                fate == LinkFate.Unknown ? safeReason + "_reset_unconfirmed" : safeReason,
+                ct);
         }, ct);
 
     public Task<ToolOutcome> CancelAsync(string sessionId, CancellationToken ct) =>
@@ -235,14 +254,21 @@ public sealed class RecoveryOrchestrator(
                 return ToolOutcome.Closed(session);
             }
 
-            var cancelled = await CancelAtIssuerAsync(session, ct);
-            if (!cancelled && session.State == RecoveryState.LinkSent)
+            switch (await StopLinkAsync(session, ct))
             {
-                // A live link may still be used. Saying "cancelled" would be a guess.
-                return ToolOutcome.CancelUnconfirmed;
-            }
+                case LinkFate.Completed:
+                    // The reset already happened. Recording a cancellation would be false.
+                    return await EvaluateResetAsync(session, ct);
 
-            return await CloseAsync(session, RecoveryState.Cancelled, TicketOutcome.Cancelled, "caller_cancelled", ct);
+                case LinkFate.Unknown:
+                    // A link may still be used, or may already have been. The session stays open
+                    // and the reconciler records what the reset backend says.
+                    await store.SaveAsync(session, ct);
+                    return ToolOutcome.CancelUnconfirmed;
+
+                default:
+                    return await CloseAsync(session, RecoveryState.Cancelled, TicketOutcome.Cancelled, "caller_cancelled", ct);
+            }
         }, ct);
 
     /// <summary>The call is over, whoever ended it. Safe to receive more than once.</summary>
@@ -316,7 +342,30 @@ public sealed class RecoveryOrchestrator(
         var started = time.GetTimestamp();
         var ordinal = session.ChallengesIssued + 1;
         var key = $"{session.Id}:start:{ordinal}:{Fingerprint(session.Id, identifier)}";
+        if (!session.StartAttempted)
+        {
+            // Recorded before asking: a start whose answer is lost may still have sent a code.
+            session.StartAttempted = true;
+            await store.SaveAsync(session, ct);
+        }
+
         var attempt = await CallAsync(c => issuer.StartRecoveryAsync(identifier, key, c), ct);
+        if (attempt.Succeeded)
+        {
+            // The recovery this one replaces must not stay usable, whichever account it was for.
+            if (session.IssuerRecoveryId is { } previous && previous != attempt.Value!.RecoveryId)
+            {
+                await CallAsync(async c =>
+                {
+                    await issuer.CancelAsync(previous, c);
+                    return true;
+                }, ct);
+            }
+
+            // An identifier the issuer does not know follows the issuer's own rule that a new
+            // challenge supersedes the last one, across calls.
+            await store.ClaimChallengeAsync(identifier, session.Id, ordinal, ct);
+        }
 
         // Known, unknown and throttled accounts take the same time and get the same answer.
         await PadAsync(started, _options.MinStartResponse, ct);
@@ -338,9 +387,15 @@ public sealed class RecoveryOrchestrator(
         return ToolOutcome.CodeSent(_options.CodeLength);
     }
 
-    private VerifyResult SubmitToDecoy(RecoverySession session, string key)
+    private async Task<VerifyResult> SubmitToDecoyAsync(RecoverySession session, string key, CancellationToken ct)
     {
-        // Mirrors the issuer's observable rules so a decoy cannot be told from a real recovery.
+        // Mirrors the issuer's observable rules so a decoy cannot be told from a real recovery:
+        // a later challenge for the same identifier, from any call, ends this one.
+        if (!await store.HoldsChallengeAsync(session.AccountIdentifier!, session.Id, session.ChallengesIssued, ct))
+        {
+            return new VerifyResult(VerifyKind.Exhausted);
+        }
+
         if (session.CodeSentAt is { } sentAt && time.GetUtcNow() - sentAt > _options.CodeLifetime)
         {
             return new VerifyResult(VerifyKind.Expired);
@@ -415,7 +470,7 @@ public sealed class RecoveryOrchestrator(
                 {
                     session.LastViolationSeen = violation.OccurrenceId;
                     await store.SaveAsync(session, ct);
-                    return ToolOutcome.PolicyRejected(violation.Description);
+                    return ToolOutcome.PolicyRejected(violation.Code);
                 }
 
                 return ToolOutcome.ResetPending;
@@ -433,6 +488,7 @@ public sealed class RecoveryOrchestrator(
     private async Task EndCallCoreAsync(RecoverySession session, CancellationToken ct)
     {
         session.CallActive = false;
+        FollowLink(session);
         if (session.State.IsTerminal() || session.State == RecoveryState.LinkSent)
         {
             // After a link is out, the caller may still finish in the browser: the reconciler follows it.
@@ -440,7 +496,7 @@ public sealed class RecoveryOrchestrator(
             return;
         }
 
-        if (session.ChallengesIssued == 0)
+        if (session.ChallengesIssued == 0 && !session.StartAttempted)
         {
             // Nothing was started for any account, so there is nothing to record.
             session.State = RecoveryState.Abandoned;
@@ -483,6 +539,43 @@ public sealed class RecoveryOrchestrator(
         session.TicketReference = attempt.Value;
         session.TicketSettled = true;
         await store.SaveAsync(session, ct);
+    }
+
+    private enum LinkFate { Unused, Completed, Unknown }
+
+    /// <summary>
+    /// Before a session is closed as anything but a reset: stops the recovery at the issuer, then
+    /// asks the reset backend what became of a link that may be out. Cancel first, status second,
+    /// so a reset that lands in between is seen. <see cref="LinkFate.Unused"/> means the link is
+    /// dead and was never used; only then is "the password was not changed" true.
+    /// </summary>
+    private async Task<LinkFate> StopLinkAsync(RecoverySession session, CancellationToken ct)
+    {
+        var cancelled = await CancelAtIssuerAsync(session, ct);
+        if (session.State != RecoveryState.LinkSent
+            && !(session.State == RecoveryState.Verified && session.LinkRequestedAt is not null))
+        {
+            return LinkFate.Unused;
+        }
+
+        FollowLink(session);
+        var attempt = await CallAsync(c => reset.GetStatusAsync(session.IssuerRecoveryId!, c), ct);
+        if (attempt.Succeeded && attempt.Value!.Kind == ResetStatusKind.Completed)
+        {
+            return LinkFate.Completed;
+        }
+
+        return cancelled && attempt.Succeeded ? LinkFate.Unused : LinkFate.Unknown;
+    }
+
+    /// <summary>A link that was asked for is treated as sent, even when the issuer's answer never arrived.</summary>
+    private static void FollowLink(RecoverySession session)
+    {
+        if (session.State == RecoveryState.Verified && session.LinkRequestedAt is { } requestedAt)
+        {
+            session.State = RecoveryState.LinkSent;
+            session.LinkSentAt = requestedAt;
+        }
     }
 
     /// <summary>Best effort. Returns true when there was nothing to cancel or the issuer confirmed it.</summary>

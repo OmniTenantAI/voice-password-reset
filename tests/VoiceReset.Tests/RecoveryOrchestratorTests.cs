@@ -284,7 +284,7 @@ public sealed class RecoveryOrchestratorTests : IDisposable
 
         var rejected = await _h.Orchestrator.CheckResetStatusAsync(id, default);
         Assert.Equal("policy_rejected", rejected.Status);
-        Assert.Contains("at least 12 characters", rejected.Guidance);
+        Assert.Contains("It was too short.", rejected.Guidance);
         Assert.DoesNotContain(tooShort, rejected.Guidance);
 
         // Said once, not on every poll; and the link still works.
