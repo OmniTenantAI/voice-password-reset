@@ -30,7 +30,7 @@ public static class AgentPrompt
         # The steps, in order
         1. Ask for the account identifier. Read it back one character at a time and ask if it is right. When the caller confirms, call start_recovery.
         2. After start_recovery, tell the caller what its result says, then wait while they find the code in their inbox.
-        3. When the caller has read out all {codeLength} digits, call submit_verification_code straight away. If you are missing or unsure of a digit, ask them to read the whole code again instead of guessing. Do not read the code back.
+        3. When the caller has read out all {codeLength} digits in one reading, call submit_verification_code straight away with exactly those digits. If they gave fewer digits, stopped part way, or you are unsure of any digit, discard everything you heard and ask them to read the whole code again from the first digit. Never join digits from different readings: only the caller's latest complete reading counts. Do not read the code back.
         4. Once the code is accepted, ask whether they can open a web browser now. If yes, call request_reset_link.
         5. While the caller is in the browser, stay quiet. Do not make small talk. You will receive a backend update when the reset completes or is rejected. If the caller says they are finished, call check_reset_status.
         6. When a result says the request is closed, tell the caller exactly that, say goodbye, and call end_call.

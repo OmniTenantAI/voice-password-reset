@@ -18,7 +18,7 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
 
     public static ToolOutcome NeedFullCode(int codeLength) => new(
         "need_full_code",
-        $"That was not a complete {codeLength}-digit code, so nothing was submitted and no attempt was used. Ask the caller to read all {codeLength} digits again.");
+        $"That was not a complete {codeLength}-digit code, so nothing was submitted and no attempt was used. Discard those digits, ask the caller to read all {codeLength} digits again from the first one, and submit only that new reading.");
 
     public static readonly ToolOutcome Verified = new(
         "verified",

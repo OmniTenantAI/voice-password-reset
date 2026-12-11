@@ -27,11 +27,11 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator)
                 required = new[] { "account_identifier" },
             }),
         new("submit_verification_code",
-            "Submit the verification code the caller read out. Call it only when you have every digit.",
+            "Submit the verification code the caller read out. Call it only when you have every digit from one complete reading; never combine it with digits from an earlier, partial reading.",
             new
             {
                 type = "object",
-                properties = new { code = new { type = "string", description = "All digits of the code, in order." } },
+                properties = new { code = new { type = "string", description = "All digits of the code, in order, from the caller's latest complete reading only." } },
                 required = new[] { "code" },
             }),
         new("resend_code", "Send a new verification code to the same inbox after the caller agrees.", NoParameters),
