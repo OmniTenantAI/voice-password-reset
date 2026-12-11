@@ -19,7 +19,7 @@ dotnet run --project src/VoiceReset.Api --launch-profile http
 | Path | What it is |
 |---|---|
 | `src/VoiceReset.Api/Recovery` | The state machine (`RecoveryOrchestrator`), the durable store and the reconciler. The policy enforcement point. |
-| `src/VoiceReset.Api/Services` | The mock enterprise services as this service sees them, and in-process stand-ins for them. |
+| `src/VoiceReset.Api/Services` | The mock enterprise services as this service sees them (`Contracts.cs`), HTTP adapters for them chosen by configuration (`Http/`, wire format provisional), and in-process stand-ins (`Mock/`). |
 | `src/VoiceReset.Api/Voice` | ACS webhooks, the call bridge to Voice Live, the agent's prompt and its tool surface. |
 | `src/VoiceReset.Api/Web` | The reset form, and development-only routes for running the journey without a phone. |
 | `src/VoiceReset.Api/Web/Demo` | The demo console served at `/demo` in Development: the call, the caller's inbox and the backend's state on one page. |

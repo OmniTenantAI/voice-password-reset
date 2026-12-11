@@ -1,7 +1,7 @@
 using System.Threading.RateLimiting;
 using VoiceReset.Api.Ops;
 using VoiceReset.Api.Recovery;
-using VoiceReset.Api.Services;
+using VoiceReset.Api.Services.Http;
 using VoiceReset.Api.Services.Mock;
 using VoiceReset.Api.Voice;
 using VoiceReset.Api.Web;
@@ -25,23 +25,17 @@ builder.Services.AddSingleton<Reconciler>();
 builder.Services.AddHostedService(services => services.GetRequiredService<Reconciler>());
 
 var mocks = builder.Configuration.GetSection(MockOptions.Section).Get<MockOptions>() ?? new MockOptions();
-if (mocks.Enabled)
-{
-    builder.Services.AddSingleton<MockEnterprise>();
-    builder.Services.AddSingleton<IIdentityIssuer>(services => services.GetRequiredService<MockEnterprise>());
-    builder.Services.AddSingleton<IResetService>(services => services.GetRequiredService<MockEnterprise>());
-    builder.Services.AddSingleton<MockTicketService>();
-    builder.Services.AddSingleton<ITicketService>(services => services.GetRequiredService<MockTicketService>());
-}
-else
-{
-    // The interviewer's mock contract has not been supplied. Its HTTP adapters register here.
-    throw new InvalidOperationException(
-        "No adapters for the interviewer's mock services exist yet. Set Mocks:Enabled=true to run with the in-process stand-ins.");
-}
 
-// The dev routes hand out the stand-in inbox, so outside Development they exist only behind a key.
-if (mocks is { Enabled: true, DevEndpoints: true }
+// Each enterprise service is its HTTP adapter when Enterprise:<service>:BaseUrl is set, and its
+// in-process stand-in otherwise.
+var enterprise = builder.Services.AddEnterprise(builder.Configuration, mocks);
+
+// The dev routes and demo pages show the stand-in inbox and tickets, so they exist only while
+// every service is a stand-in. With a real issuer this process holds no inbox to show.
+var devRoutes = mocks.DevEndpoints && enterprise is { StandInRecovery: true, StandInTickets: true };
+
+// Outside Development they exist only behind a key.
+if (devRoutes
     && !builder.Environment.IsDevelopment()
     && (mocks.DevKey?.Trim().Length ?? 0) < DevAccess.MinKeyLength)
 {
@@ -77,7 +71,12 @@ app.MapGet("/healthz", () => new
     status = "ok",
     commit = BuildInfo.Commit,
     telephony = voice.TelephonyConfigured,
-    standInServices = mocks.Enabled,
+    standInServices = enterprise.StandInRecovery || enterprise.StandInTickets,
+    services = new
+    {
+        recovery = enterprise.StandInRecovery ? "stand-in" : "http",
+        tickets = enterprise.StandInTickets ? "stand-in" : "http",
+    },
 });
 
 app.MapResetForm();
@@ -87,7 +86,7 @@ if (voice.TelephonyConfigured)
     app.MapVoice();
 }
 
-if (mocks is { Enabled: true, DevEndpoints: true })
+if (devRoutes)
 {
     app.MapDevEndpoints();
     app.MapDemoConsole();

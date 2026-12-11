@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 using VoiceReset.Api.Services;
+using VoiceReset.Api.Services.Http;
 
 namespace VoiceReset.Api.Web;
 
@@ -24,10 +26,13 @@ public static partial class ResetFormEndpoints
 
     public static void MapResetForm(this WebApplication app)
     {
+        // Validated at startup to be a plain identifier, so it is safe to write into the page's script.
+        var linkParameter = app.Services.GetRequiredService<IOptions<EnterpriseOptions>>().Value.LinkTokenParameter;
+
         app.MapGet("/reset", (HttpContext context) =>
         {
-            var token = context.Request.Query["token"].ToString();
-            return Page(context, Form(token, notice: null));
+            var token = context.Request.Query[linkParameter].ToString();
+            return Page(context, Form(token, notice: null), linkParameter);
         });
 
         app.MapPost("/reset", async (HttpContext context, IResetService reset, CancellationToken ct) =>
@@ -89,7 +94,7 @@ public static partial class ResetFormEndpoints
         }).RequireRateLimiting(RateLimitPolicy);
     }
 
-    private static IResult Page(HttpContext context, string body)
+    private static IResult Page(HttpContext context, string body, string linkParameter = "token")
     {
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         var headers = context.Response.Headers;
@@ -125,7 +130,7 @@ public static partial class ResetFormEndpoints
               // it from the address bar so it does not stay in history or get copied.
               (function () {
                 var field = document.getElementById('token');
-                var fragment = new URLSearchParams(location.hash.slice(1)).get('token');
+                var fragment = new URLSearchParams(location.hash.slice(1)).get('{{linkParameter}}');
                 if (field && !field.value && fragment) { field.value = fragment; }
                 if (location.search || location.hash) { history.replaceState(null, '', location.pathname); }
               })();

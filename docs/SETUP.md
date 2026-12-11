@@ -15,8 +15,8 @@ before relying on any part of it.
 | Browser form | Covered by tests over HTTP on the real host; exercised by hand on a local run. |
 | Call bridge (ACS audio to Voice Live, tool routing, barge-in, hang-up) | Tested between two in-memory WebSockets with the test playing ACS and the model. On the hosted demo two real phone calls ran the whole journey by voice: identifier, code read aloud, link, password typed in the browser, confirmation announced unprompted. The first was hung up part-way through the closing sentence; the hang-up rule was changed, is covered by a test, and on the second call the caller heard the goodbye to its end. **Not yet run on a real call:** barge-in, keypad entry, any failure or escalation path. |
 | ACS webhooks (incoming call, callbacks, token validation) | Tests pin the Event Grid handshake and that unsigned or secret-less requests are refused. On the hosted demo inbound calls were answered with the service's managed identity, and ACS's signed callbacks and audio socket were accepted. Seen on three calls. |
-| Adapters for the interviewer's mock identity, reset and ticket services | **Do not exist.** The mock contract has not been supplied. The service runs only with its in-process stand-ins (`Mocks:Enabled=true`). |
-| Demo console and inbox (`/demo`, `/demo/inbox`) | Tests pin what they are served with, every `/dev` answer they read, and the key in front of them. The console was driven by hand in a browser on a local run. Neither script is executed by any test, and the inbox and unlock pages have not been looked at in a browser. |
+| Adapters for the interviewer's mock identity, reset and ticket services | HTTP adapters exist and are switched on by configuration ([Plugging in the mock enterprise services](#plugging-in-the-mock-enterprise-services)). **Their wire format is provisional:** the mock contract has not been supplied, so routes, field names and status words are this service's guess. Tests run a whole recovery through them against a fake of that guessed format. **They have never called the interviewer's services.** The hosted demo still runs on the in-process stand-ins. |
+| Demo console and inbox (`/demo`, `/demo/inbox`) | Tests pin what they are served with, every `/dev` answer they read, and the key in front of them. The console was driven by hand in a browser on a local run. Neither script is executed by any test. The unlock and inbox pages were used by hand on the real calls. |
 | Container image | Built and run locally with the stand-ins. Hosted for the demo in Azure Container Apps, where a full reset was run over HTTPS through the `/dev` routes and the real form. |
 
 The wire shapes for ACS audio streaming and Voice Live come from Microsoft's documentation and the
@@ -72,8 +72,12 @@ Tools: `start_recovery {"account_identifier"}`, `submit_verification_code {"code
 
 ```
 docker build --build-arg GIT_COMMIT=<full sha> -t voicereset .
-docker run --rm -p 8080:8080 -v voicereset-data:/data -e Mocks__Enabled=true -e Mocks__DevEndpoints=true -e Mocks__ResetBaseUrl=http://localhost:8080/reset voicereset
+docker run --rm -p 8080:8080 -v voicereset-data:/data -e Mocks__Enabled=true -e Mocks__DevEndpoints=true -e Mocks__DevKey=<16 or more characters> -e Mocks__ResetBaseUrl=http://localhost:8080/reset voicereset
 ```
+
+The image runs outside Development, so `Mocks__DevEndpoints=true` needs `Mocks__DevKey`: without it the
+container exits at startup and says so. Send the key on every `/dev` request in the `x-dev-key` header, or
+enter it once at `/demo/unlock` to use the demo pages in a browser.
 
 `/healthz` returns the commit the image was built with. That is evidence for matching a deployment to
 the pinned SHA, not proof: it reports what the build was told.
@@ -84,16 +88,108 @@ The image needs no Azure resource and no production access to run:
 
 - Leave every `Voice__*` setting unset. The service then takes no calls and serves the form, the recovery
   core and the reconciler only (`/healthz` shows `"telephony": false`).
-- Set `Mocks__Enabled=true`. Add `Mocks__DevEndpoints=true` to drive sessions over HTTP as above.
+- Either point the service at the mock enterprise services with the `Enterprise__*` settings
+  ([below](#plugging-in-the-mock-enterprise-services)), or set `Mocks__Enabled=true` to run on the in-process
+  stand-ins. With neither, the service exits at startup and says which setting is missing.
+- On the stand-ins, to drive sessions over HTTP as above, add `Mocks__DevEndpoints=true` and a
+  `Mocks__DevKey` of at least 16 characters, and send that key in the `x-dev-key` header.
 - Mount a volume at `/data`. The session store is the SQLite file `Store__Path` (default `/data/voicereset.db`
   in the image). Restart testing depends on that file surviving the restart.
 - The stand-in issuer, reset backend, inbox and tickets live in the process's memory and are wiped by a
   restart. After a restart the service therefore finds its sessions but the stand-ins have no record of them,
   and a session that was waiting on a reset ends as **unconfirmed**, which is the truthful outcome. Restart
   behavior against services that keep their own state is what the test suite covers
-  (`After_a_restart_*` in `RecoveryOrchestratorTests`), and what the real mock adapters will give.
+  (`After_a_restart_*` in `RecoveryOrchestratorTests`), and what running against the real mock services gives.
 - Timings can be shortened for a test run through `Recovery__*` (see below), for example
   `Recovery__OrphanAfter=00:00:05`.
+
+## Calling the hosted demo while it runs on the stand-ins
+
+The hosted demo is not connected to the interviewer's mock services. It knows only its stand-in accounts (`AB1234`, and `CD5678` which starts locked). Its codes and
+links go to the stand-in inbox, not to the interviewer's mock inbox, so a call that waits for a code there will
+not receive one.
+
+To complete a journey against it, open `/demo/unlock` on the service's address, enter the dev key, and read the
+code and the link at `/demo/inbox`. The same data is at `GET /dev/inbox/{account}` with the `x-dev-key` header.
+The key is shared separately; it is not in this repository or in the submission.
+
+This stands in for the mock recovery channel and does not replace it. The stand-ins run inside this service's
+process, so the separation the exercise requires between the service's credential and the inbox, codes and link
+tokens does not hold until the real services are used. The orchestrator itself never reads them.
+
+## Plugging in the mock enterprise services
+
+The recovery core talks to three interfaces (`Services/Contracts.cs`): the identity issuer, the reset backend
+and the ticket service. Each is served by an HTTP adapter when its base URL is configured, and by its
+in-process stand-in otherwise. Nothing above the adapters changes: the state machine, the tools, the form and
+the reconciler are the same code either way.
+
+**The wire format below is provisional.** It was written from the brief because the mock contract has not been
+supplied. Fitting it to the contract is expected, and is confined to two places:
+
+- **Routes, header names and the link's token parameter** are configuration (`Enterprise__Routes__*`,
+  `Enterprise__*__AuthHeader`, `Enterprise__IdempotencyHeader`, `Enterprise__LinkTokenParameter`).
+- **Request bodies, reply fields and status words** are in one file, `Services/Http/Wire.cs`. Property names
+  and status words are matched without regard to case, underscores or hyphens, so `code_sent`, `CodeSent` and
+  `code-sent` read alike.
+
+To switch over:
+
+```
+Enterprise__Identity__BaseUrl=https://<identity service>
+Enterprise__Identity__AuthHeader=Authorization          # the default; for example x-api-key
+Enterprise__Identity__AuthValue=<secret, the header's whole value>
+Enterprise__Reset__BaseUrl=https://<reset service>
+Enterprise__Reset__AuthValue=<secret>
+Enterprise__Tickets__BaseUrl=https://<ticket service>
+Enterprise__Tickets__AuthValue=<secret>
+```
+
+`/healthz` then shows `"services":{"recovery":"http","tickets":"http"}`. The identity and reset URLs go
+together (a reset is found by the issuer's recovery handle); the ticket service can be switched on its own.
+
+| Call | Request sent | Reply understood |
+|---|---|---|
+| Start recovery | `POST {Identity}/recoveries` with `{"accountIdentifier"}` | `status` `code_sent` with `recoveryId`; `unknown_account`; `throttled` (or HTTP 429) |
+| Submit code | `POST {Identity}/recoveries/{recoveryId}/verify` with `{"code"}` | `verified`; `wrong` with `attemptsRemaining`; `exhausted`; `expired`; `throttled` |
+| Request reset link | `POST {Identity}/recoveries/{recoveryId}/reset-link`, no body | `sent`; `not_verified`; `throttled` |
+| Cancel recovery | `POST {Identity}/recoveries/{recoveryId}/cancel`, no body | any 2xx |
+| Complete reset (from the form) | `POST {Reset}/resets/complete` with `{"token","newPassword"}` | `completed`; `policy_violation` with `violation` (`code`, `description`, `occurrenceId`); `invalid_or_expired_link` |
+| Reset status | `GET {Reset}/resets/{recoveryId}` | `completed` with `receiptId` and `unlock`; `pending` with `lastViolation`; `expired`; `not_found` (or a bare 404) |
+| Record ticket | `POST {Tickets}/tickets` with `{"sessionId","recoveryId","outcome","reason","receiptId"}` | any 2xx with `reference` |
+
+Every mutating call carries its idempotency key in the `Idempotency-Key` header: the same key on a retry, and
+the session id for the ticket.
+
+What holds whatever the contract turns out to be:
+
+- **An unrecognised reply is refused, never guessed.** The adapter throws, the orchestrator treats the call as
+  unanswered, and nothing is announced as done: the agent says the system did not answer, or that it cannot
+  confirm the reset yet.
+- **A result that grants something is believed only on a 2xx**: code sent, verified, link sent, completed, a
+  ticket reference. A 5xx or 408 is retried with the same idempotency key.
+- **Nothing secret goes in a URL.** The credential and the idempotency key are headers; the account
+  identifier, the code, the link token and the password are in request bodies. The password is sent only to
+  the reset backend's complete call. No redirect is followed.
+- **Nothing from a request or a reply is logged.** A reply that could not be read logs the operation and the
+  HTTP status only. The HTTP client's own request logging is removed.
+- **A rejection's description is bounded and checked** before the agent may repeat it: 200 characters at most,
+  and replaced by a generic sentence if it contains the password that was submitted.
+- **The base URLs must be `https`,** except to this machine, or with `Enterprise__AllowInsecureHttp=true`
+  inside an isolated test network. A URL carrying credentials or a query is refused at startup.
+- **With a real issuer configured, `/dev` and the demo pages are not mapped,** whatever `Mocks__DevEndpoints`
+  says. The service then holds no inbox, code or link token, and has no route that could show one. It never
+  calls the mock inbox.
+
+What this service assumes and the contract may contradict:
+
+- The issuer delivers the code and the link to the mock inbox itself, and builds the link from the submission's
+  `reset_base_url`. If the issuer must be told the form's address on each request, that is a change in `Wire.cs`.
+- The link carries its token in a query or fragment parameter named `token`
+  (`Enterprise__LinkTokenParameter` renames it). A token in the path would need a route change in the form.
+- The reset status is looked up by the issuer's recovery handle.
+- Each service takes one static credential in one header. A token exchange (OAuth client credentials, for
+  example) would need a small handler added where the HTTP client is registered, in `Services/Http/EnterpriseModule.cs`.
 
 ## Configuration names
 
@@ -103,8 +199,14 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | Name | Purpose |
 |---|---|
 | `Store__Path` | SQLite file for sessions and processed events. |
-| `Mocks__Enabled` | Use the in-process stand-ins. Must be `true` until the real adapters exist. |
-| `Mocks__DevEndpoints` | Expose `/dev` and the demo pages. Open in Development; elsewhere they need `Mocks__DevKey`. |
+| `Enterprise__Identity__BaseUrl`, `Enterprise__Reset__BaseUrl`, `Enterprise__Tickets__BaseUrl` | Where the mock enterprise services are. A service with a base URL is called over HTTP. Identity and Reset are set together. |
+| `Enterprise__<service>__AuthHeader`, `Enterprise__<service>__AuthValue` | The header a service's credential is sent in (default `Authorization`) and that header's whole value. The value is a secret. |
+| `Enterprise__IdempotencyHeader` | Header carrying the idempotency key (default `Idempotency-Key`). |
+| `Enterprise__LinkTokenParameter` | Query or fragment parameter that carries the token in the issuer's reset link (default `token`). |
+| `Enterprise__Routes__*` | Paths under each base URL: `StartRecovery`, `SubmitCode`, `RequestResetLink`, `CancelRecovery`, `CompleteReset`, `ResetStatus`, `RecordTicket`. `{recoveryId}` is replaced. |
+| `Enterprise__AllowInsecureHttp` | Permit `http` base URLs to other machines. For an isolated test network only. |
+| `Mocks__Enabled` | Allow the in-process stand-ins for any service that has no `Enterprise__*__BaseUrl`. |
+| `Mocks__DevEndpoints` | Expose `/dev` and the demo pages. Open in Development; elsewhere they need `Mocks__DevKey`. Ignored unless every service is a stand-in. |
 | `Mocks__DevKey` | Key for `/dev` and the demo pages, at least 16 characters. Required outside Development. Supply it from a secret store. |
 | `Mocks__Accounts` | Stand-in accounts; a trailing `!` marks one that starts locked. |
 | `Mocks__ResetBaseUrl` | Where the stand-in issuer points reset links. |
@@ -118,7 +220,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__VoiceLiveApiKey` | Alternative to managed identity, for local runs. Secret. |
 | `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap. |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
-| `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the mock services. |
+| `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
 | `Recovery__MinStartResponse`, `Recovery__MinVerifyResponse` | Response-time floors that keep known and unknown accounts alike. |
 | `Recovery__OrphanAfter`, `Recovery__ReconcileInterval` | Reconciler timing. |
 | `GIT_COMMIT` | Commit reported by `/healthz` (set by the image build). |
@@ -185,8 +287,11 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 
 ## Known limitations
 
-1. **No adapters for the real mock services.** Interfaces in `Services/Contracts.cs` are written from the
-   brief. When the contract arrives its adapters implement them; the names and result shapes may need to move.
+1. **The adapters for the mock services speak a guessed format and have never called those services.** The
+   interfaces in `Services/Contracts.cs` and the wire format in `Services/Http/Wire.cs` are written from the
+   brief. When the contract arrives, routes and names are configuration and the rest is that one file; if the
+   contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
+   that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.
 2. **The telephony path has met Azure on three calls.** Two ran the whole successful journey. Failure paths,
    barge-in and keypad entry have not been tried on a real call; see the table at the top.
 3. **A process restart drops a live call's audio.** The recovery session survives in the store; the
@@ -203,7 +308,7 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 7. **The link token is in the URL** in the stand-in's link format. The page is `no-store` and `no-referrer`,
    the host's request log line is disabled in code, and the token is removed from the address bar on load, but
    an ingress or platform access log in front of the app may still record the query string. A token in the URL
-   fragment would avoid that; the form already accepts one.
+   fragment would avoid that; the form already accepts one. The real issuer's link format is not known yet.
 8. **Silence is forwarded to the model** for the whole call, including the wait while the caller is in the
    browser, so that turn detection keeps working. That is a cost driver.
 9. **Escalation after a link was sent** cancels the recovery at the issuer on a best-effort basis. If that
@@ -248,3 +353,7 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-11 | One inbound call through the whole journey with the stand-in account `AB1234`, the caller speaking and using the inbox page | log: `code_sent`, `verified`, `link_sent`, `reset_confirmed`, `end_call`; 50.6 s of agent audio, 4901 caller audio messages. The caller reported the reset worked and that the call ended in the middle of the agent's last sentence. |
 | 2026-12-11 | Fix for that: hang up only when the closing response has finished and its audio has had time to play. New test `End_call_waits_for_goodbye_audio_that_arrives_after_it_before_hanging_up` | seen to fail before the change (`The call was hung up while the goodbye was still playing.`), passes after; `dotnet test` 127 passed, 0 failed. Deployed. |
 | 2026-12-11 | A second inbound call through the whole journey, on the version with the hang-up fix | log: `code_sent`, `verified`, `link_sent`, `reset_confirmed`, `end_call`, then the hang-up 5.7 s later (2.8 s on the call that was cut off); 50.5 s of agent audio. The caller reported hearing the goodbye to its end. |
+| 2026-12-11 | The container's documented settings, run as Production with `dotnet run` (Docker was not running on the workstation): first as these notes then gave them, without `Mocks__DevKey`, then with one | without: the service exited at startup naming the missing setting, so the notes were wrong and are corrected; with: started, `/dev` 401 without the key and 200 with it, `start_recovery` answered `code_sent` |
+| 2026-12-11 | `dotnet test` after adding the HTTP adapters for the enterprise services and the configuration switch | 186 passed, 0 failed |
+| 2026-12-11 | Mutation checks on the adapters: believed `verified` on a failure status; logged the request body; mapped the dev routes with real services configured | 1, 1 and 5 tests failed, as they should; each change restored |
+| 2026-12-11 | Local run as Production with the three `Enterprise__*__BaseUrl` settings pointing at hosts that do not exist | started; `/healthz` showed `recovery` and `tickets` as `http`; `/dev` and the demo pages 404 even with the key; the form answered "We could not confirm what happened" and did not claim a submission; no password, link token or credential in the log. **No real enterprise service was called.** |
