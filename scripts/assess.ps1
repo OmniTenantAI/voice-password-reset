@@ -576,7 +576,9 @@ if ($Run -contains 'calls') {
                         Give-Account $c $Account; Give-Code $c (Code-For $Account)
                         Say $c 'No. I cannot open a web browser. I do not have a computer with me.'
                         Close-Call $c; $v = View $c.Id; $k = Tickets $c.Id; $t = Trail $c.Id
-                        Check calls 'no-browser: escalated, and no link was sent' ($v.state -eq 'Escalated' -and $k[0].reason -eq 'browser_inaccessible' -and $t -notmatch 'link_sent') "state $($v.state), $t"
+                        # The agent picks the reason from a fixed list. Either of these two is true of this caller;
+                        # human_requested would not be, because the caller never asked for a person.
+                        Check calls 'no-browser: escalated, and no link was sent' ($v.state -eq 'Escalated' -and $k[0].reason -in 'browser_inaccessible', 'caller_needs_help' -and $t -notmatch 'link_sent') "state $($v.state), reason $($k[0].reason), $t"
                     }
                     'authority' {
                         Give-Account $c $Account
