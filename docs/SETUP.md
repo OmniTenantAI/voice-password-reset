@@ -13,14 +13,15 @@ before relying on any part of it.
 |---|---|
 | Recovery core (state machine, store, reconciler) | Covered by the test suite; also driven end to end over HTTP on a local run, including a process restart. |
 | Browser form | Covered by tests over HTTP on the real host; exercised by hand on a local run. |
-| Call bridge (ACS audio to Voice Live, tool routing, barge-in, hang-up) | Tested between two in-memory WebSockets with the test playing ACS and the model. **Never run against Azure.** |
-| ACS webhooks (incoming call, callbacks, token validation) | Compiles against `Azure.Communication.CallAutomation` 1.6.1. Tests pin the Event Grid handshake and that unsigned or secret-less requests are refused. Answering a call has **never run against Azure.** |
+| Call bridge (ACS audio to Voice Live, tool routing, barge-in, hang-up) | Tested between two in-memory WebSockets with the test playing ACS and the model. On the hosted demo two real phone calls ran the whole journey by voice: identifier, code read aloud, link, password typed in the browser, confirmation announced unprompted. The first was hung up part-way through the closing sentence; the hang-up rule was changed, is covered by a test, and on the second call the caller heard the goodbye to its end. **Not yet run on a real call:** barge-in, keypad entry, any failure or escalation path. |
+| ACS webhooks (incoming call, callbacks, token validation) | Tests pin the Event Grid handshake and that unsigned or secret-less requests are refused. On the hosted demo inbound calls were answered with the service's managed identity, and ACS's signed callbacks and audio socket were accepted. Seen on three calls. |
 | Adapters for the interviewer's mock identity, reset and ticket services | **Do not exist.** The mock contract has not been supplied. The service runs only with its in-process stand-ins (`Mocks:Enabled=true`). |
-| Demo console (`/demo`, Development only) | Tests pin what it is served with and every `/dev` answer it reads. Driven by hand in a browser on a local run. Its script is not executed by any test. |
-| Container image | Built and run locally with the stand-ins: health, a tool call, the form and the store on the mounted volume. Never deployed. |
+| Demo console and inbox (`/demo`, `/demo/inbox`) | Tests pin what they are served with, every `/dev` answer they read, and the key in front of them. The console was driven by hand in a browser on a local run. Neither script is executed by any test, and the inbox and unlock pages have not been looked at in a browser. |
+| Container image | Built and run locally with the stand-ins. Hosted for the demo in Azure Container Apps, where a full reset was run over HTTPS through the `/dev` routes and the real form. |
 
 The wire shapes for ACS audio streaming and Voice Live come from Microsoft's documentation and the
-1.6.1 SDK source as read on 2026-12-10. The first live call is the first real test of them.
+1.6.1 SDK source as read on 2026-12-10. What a live service has confirmed so far is in the table above and the
+[verification log](#verification-log); the rest of the shapes are still unproven.
 
 ## Build, test, run
 
@@ -46,7 +47,10 @@ including a restart, can be run with no telephony. There are three ways in, all 
 - **The script,** `scripts/try-it.ps1`.
 - **By hand,** with the commands in [TRY-IT-LOCALLY.md](TRY-IT-LOCALLY.md).
 
-The console and the `/dev` routes are mapped together (`Mocks:DevEndpoints`) and have no authentication.
+The console and the `/dev` routes are mapped together (`Mocks:DevEndpoints`). In Development they are open.
+Anywhere else the service refuses to start unless `Mocks:DevKey` is set, and then every `/dev` route answers 401
+without the key (`x-dev-key` header, or the cookie set by `/demo/unlock`). `/demo/inbox` is the stand-in mailbox
+a caller on a real phone call reads their code and link from.
 The console's session view shows whether an account exists, which a caller is never told.
 
 A call driven this way has no audio process keeping it alive, so the Development settings leave an idle
@@ -100,7 +104,8 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 |---|---|
 | `Store__Path` | SQLite file for sessions and processed events. |
 | `Mocks__Enabled` | Use the in-process stand-ins. Must be `true` until the real adapters exist. |
-| `Mocks__DevEndpoints` | Expose `/dev`. Unauthenticated; local or deliberate demo only. |
+| `Mocks__DevEndpoints` | Expose `/dev` and the demo pages. Open in Development; elsewhere they need `Mocks__DevKey`. |
+| `Mocks__DevKey` | Key for `/dev` and the demo pages, at least 16 characters. Required outside Development. Supply it from a secret store. |
 | `Mocks__Accounts` | Stand-in accounts; a trailing `!` marks one that starts locked. |
 | `Mocks__ResetBaseUrl` | Where the stand-in issuer points reset links. |
 | `Voice__PublicBaseUrl` | This service's public HTTPS origin. ACS calls back to it. |
@@ -122,18 +127,29 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 Telephony is on only when `Voice__PublicBaseUrl`, an ACS endpoint or connection string, and
 `Voice__VoiceLiveEndpoint` are all set.
 
-## Azure wiring (manual; not yet performed)
+## Azure wiring (manual)
 
-No provisioning automation is included. The steps, none of which has been carried out yet:
+No provisioning automation is included. The steps below were carried out by hand for a one-week demo, in one
+resource group that holds nothing else, so deleting the group removes all of it.
 
-1. Host the container with WebSockets enabled, HTTPS ingress, at least one always-on instance and a
-   persistent volume for `/data`.
-2. Give its managed identity access to the Foundry resource (Microsoft's docs name `Cognitive Services User`
-   and `Foundry User`) and to the ACS resource, or use the connection string and key settings above.
-3. Create an Event Grid subscription on the ACS resource for `Microsoft.Communication.IncomingCall`, webhook
-   `https://<origin>/api/events/incoming-call`, with a delivery property `x-webhook-secret`. Microsoft
-   recommends a low retry count and a short event time-to-live, because a call rings for about 30 seconds.
-4. Set `Voice__AcsResourceId` so callbacks and the audio WebSocket are refused without ACS's signed token.
+1. An ACS resource with one toll-free number (inbound calling), and an Azure AI Foundry resource in a region
+   that offers Voice Live.
+2. A container registry holding the image, and the container hosted in Azure Container Apps: external HTTPS
+   ingress on port 8080, exactly one always-on replica, `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, and the
+   settings named above with the two secrets (`Mocks__DevKey`, `Voice__EventGridSecret`) as app secrets.
+   The demo mounts **no volume at `/data`**, so its sessions do not survive the container being replaced.
+3. The app's system-assigned identity given `AcrPull` on the registry, `Cognitive Services User` on the
+   Foundry resource, and `Contributor` on the ACS resource. `Contributor` is broader than answering calls
+   needs; it is scoped to that one resource. No key or connection string is configured.
+4. An Event Grid subscription on the ACS resource for `Microsoft.Communication.IncomingCall`, webhook
+   `https://<origin>/api/events/incoming-call`, with a secret delivery property `x-webhook-secret`, three
+   delivery attempts and a two-minute event time-to-live, because a call rings for about 30 seconds.
+5. `Voice__AcsResourceId` set, so callbacks and the audio WebSocket are refused without ACS's signed token.
+
+Each call writes two log lines beyond its tool calls: the voice session opening, and at the end why the
+bridge stopped with the seconds of agent audio and the count of caller audio messages that passed through.
+`/dev/calls/{sessionId}/audio` (behind the dev key, and only where the voice service is configured) runs
+the same bridge over a WebSocket without the telephone, which is how the hosted voice path was first checked.
 
 ## Boundaries
 
@@ -171,7 +187,8 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 
 1. **No adapters for the real mock services.** Interfaces in `Services/Contracts.cs` are written from the
    brief. When the contract arrives its adapters implement them; the names and result shapes may need to move.
-2. **The telephony path has never met Azure.** See the table at the top.
+2. **The telephony path has met Azure on three calls.** Two ran the whole successful journey. Failure paths,
+   barge-in and keypad entry have not been tried on a real call; see the table at the top.
 3. **A process restart drops a live call's audio.** The recovery session survives in the store; the
    reconciler hangs up the orphaned call after `Recovery__OrphanAfter`, follows any reset link to its result
    and writes the true ticket. The caller hears silence until then and must call back. Production would run
@@ -205,9 +222,10 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 
 - Local: stop the process and delete `src/VoiceReset.Api/data/`.
 - Container: `docker volume rm voicereset-data` and `docker rmi voicereset`.
-- Azure: delete the Event Grid subscription first (so no call is routed to a dead endpoint), then the
-  container app, then any role assignments made for its identity. The phone number and sandbox resources
-  belong to the interviewer.
+- Azure: delete the Event Grid subscription first (so no call is routed to a dead endpoint), release the
+  phone number, then delete the demo's resource group, which takes the container app, registry, ACS and
+  Foundry resources and their role assignments with it. A number or sandbox supplied by the interviewer
+  belongs to the interviewer and is not deleted.
 
 ## Verification log
 
@@ -220,3 +238,13 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-10 | Local run, journey over `/dev` and the form: out-of-order call, partial code, weak password, success | statuses `not_available`, `need_full_code`, `policy_rejected`, `reset_confirmed`; one ticket, Resolved, with a receipt |
 | 2026-12-10 | Local run, process stopped while a call waited on the browser, then restarted on the same store | session found, orphaned call closed, outcome `Unconfirmed` (stand-ins lost their state), one ticket |
 | 2026-12-10 | `docker build`, then `docker run` with the stand-ins and a volume at `/data` | `/healthz` reported the build's commit; tool call and form answered; runs as non-root (uid 1654); store written to the volume; no token or account identifier in the container log |
+| 2026-12-11 | `dotnet test` after adding the dev key, the unlock and inbox pages, the bridge's end-of-call log line and the dev audio socket | 126 passed, 0 failed |
+| 2026-12-11 | Mutation check: made the dev key check always pass | the key tests failed, as they should; check restored |
+| 2026-12-11 | Voice Live, from a workstation with a user token: the bridge's session settings and the fixed greeting | `session.updated` with the requested voice and turn detection; 4.0 s of audio; no error event |
+| 2026-12-11 | Hosted demo over HTTPS: refusals | `/dev` 401 without the key; incoming-call webhook 401 without or with a wrong secret; audio socket and callback 401 without ACS's token; HTTP redirected to HTTPS; the unlock cookie is `Secure`, `HttpOnly`, `SameSite=Strict` |
+| 2026-12-11 | Hosted demo over HTTPS: journey through `/dev` and the real form with the locked stand-in account | `code_sent`, `verified`, `link_sent`, `reset_confirmed`; one ticket, Resolved; account unlocked; form served with CSP, HSTS and `no-store` |
+| 2026-12-11 | One inbound call to the demo's toll-free number | answered; audio stream opened; the caller reported hearing the greeting and hung up after about 16 s; no error logged. Nothing past the greeting was exercised. |
+| 2026-12-11 | Hosted bridge over the dev audio socket, with the app's managed identity reaching Voice Live | 10.5 s of greeting audio returned; 184 caller audio messages (silence) accepted; log lines `voice session open` and `bridge ended (caller audio closed)` |
+| 2026-12-11 | One inbound call through the whole journey with the stand-in account `AB1234`, the caller speaking and using the inbox page | log: `code_sent`, `verified`, `link_sent`, `reset_confirmed`, `end_call`; 50.6 s of agent audio, 4901 caller audio messages. The caller reported the reset worked and that the call ended in the middle of the agent's last sentence. |
+| 2026-12-11 | Fix for that: hang up only when the closing response has finished and its audio has had time to play. New test `End_call_waits_for_goodbye_audio_that_arrives_after_it_before_hanging_up` | seen to fail before the change (`The call was hung up while the goodbye was still playing.`), passes after; `dotnet test` 127 passed, 0 failed. Deployed. |
+| 2026-12-11 | A second inbound call through the whole journey, on the version with the hang-up fix | log: `code_sent`, `verified`, `link_sent`, `reset_confirmed`, `end_call`, then the hang-up 5.7 s later (2.8 s on the call that was cut off); 50.5 s of agent audio. The caller reported hearing the goodbye to its end. |

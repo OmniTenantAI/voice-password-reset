@@ -94,7 +94,7 @@ public sealed class CallBridge(
     private const int BytesPerSecond = 24000 * 2; // 24 kHz, 16-bit mono, both directions
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan HangUpMargin = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
 
     private readonly object _sync = new();
     private readonly SemaphoreSlim _voiceSend = new(1, 1);
@@ -112,10 +112,15 @@ public sealed class CallBridge(
     private bool _unconfirmedRetried;
     private DateTimeOffset _playbackEndsAt;
     private DateTimeOffset _lastCallerActivity;
-    private DateTimeOffset? _hangUpAt;
+    private bool _goodbyeSaid;
     private DateTimeOffset? _closingSince;
     private int _silencePrompts;
     private string _lastPollStatus = "reset_pending";
+
+    // Counts for the one line logged when the call ends. Never the audio itself.
+    private string? _endedBy;
+    private long _callerAudioMessages;
+    private double _agentAudioSeconds;
 
     public async Task RunAsync(CancellationToken requestAborted)
     {
@@ -128,13 +133,14 @@ public sealed class CallBridge(
             _voice = await connector.ConnectAsync(ct);
             await SendVoiceAsync(SessionUpdate(), ct);
             await RequestResponseAsync(GreetingResponse(), ct);
+            log.LogInformation("Session {SessionId}: voice session open", sessionId);
 
             var running = new[]
             {
-                Guarded(PumpCallerAsync, ct),
-                Guarded(PumpAgentAsync, ct),
-                Guarded(PumpWorkAsync, ct),
-                Guarded(WatchAsync, ct),
+                Guarded("caller audio closed", PumpCallerAsync, ct),
+                Guarded("voice service closed", PumpAgentAsync, ct),
+                Guarded("work queue ended", PumpWorkAsync, ct),
+                Guarded("hang-up due", WatchAsync, ct),
             };
             await Task.WhenAny(running);
             await stop.CancelAsync();
@@ -142,14 +148,20 @@ public sealed class CallBridge(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            EndedBy("could not start");
             log.LogError("Session {SessionId}: bridge could not start ({Error})", sessionId, ex.GetType().Name);
         }
         finally
         {
             await stop.CancelAsync();
             await FinishAsync();
+            log.LogInformation(
+                "Session {SessionId}: bridge ended ({Reason}); caller audio messages {CallerAudio}, agent audio {AgentAudio:F1} s",
+                sessionId, _endedBy ?? "request aborted", Interlocked.Read(ref _callerAudioMessages), _agentAudioSeconds);
         }
     }
+
+    private void EndedBy(string reason) => Interlocked.CompareExchange(ref _endedBy, reason, null);
 
     private async Task FinishAsync()
     {
@@ -177,21 +189,25 @@ public sealed class CallBridge(
         }
     }
 
-    private async Task Guarded(Func<CancellationToken, Task> pump, CancellationToken ct)
+    /// <summary>Runs one of the call's loops. Whichever ends first is why the call ended.</summary>
+    private async Task Guarded(string endedBy, Func<CancellationToken, Task> pump, CancellationToken ct)
     {
         try
         {
             await pump(ct);
+            EndedBy(endedBy);
         }
         catch (OperationCanceledException)
         {
         }
-        catch (WebSocketException)
+        catch (WebSocketException ex)
         {
             // A dropped socket ends the call; FinishAsync records it.
+            EndedBy($"{endedBy}: socket dropped, {ex.WebSocketErrorCode}");
         }
         catch (Exception ex)
         {
+            EndedBy($"{endedBy}: {ex.GetType().Name}");
             log.LogError("Session {SessionId}: bridge task failed ({Error})", sessionId, ex.GetType().Name);
         }
     }
@@ -213,6 +229,7 @@ public sealed class CallBridge(
                 && data.GetString() is { Length: > 0 } base64)
             {
                 // Same format on both sides (PCM 24 kHz mono), so the payload passes through untouched.
+                Interlocked.Increment(ref _callerAudioMessages);
                 await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
             }
             else if (kind == "DtmfData"
@@ -279,6 +296,7 @@ public sealed class CallBridge(
                     lock (_sync)
                     {
                         var seconds = base64.Length * 3.0 / 4.0 / BytesPerSecond;
+                        _agentAudioSeconds += seconds;
                         var now = time.GetUtcNow();
                         _playbackEndsAt = (_playbackEndsAt > now ? _playbackEndsAt : now) + TimeSpan.FromSeconds(seconds);
                     }
@@ -294,11 +312,9 @@ public sealed class CallBridge(
                         _playbackEndsAt = now;
                         _lastCallerActivity = now;
                         _silencePrompts = 0;
-                        if (_hangUpAt is not null)
-                        {
-                            // The caller spoke over the goodbye: give the model a chance to answer.
-                            _hangUpAt = null;
-                        }
+
+                        // The caller spoke over the goodbye: give the model a chance to answer.
+                        _goodbyeSaid = false;
                     }
 
                     break;
@@ -430,11 +446,14 @@ public sealed class CallBridge(
 
         if (name == ToolDispatcher.EndCall)
         {
-            // The goodbye has been generated; let the caller hear the end of it, then hang up.
+            // The goodbye's audio can still be arriving: the speech is synthesised apart from the
+            // model's text, so this call often comes first. WatchAsync hangs up once the response
+            // has finished and everything received has had time to play. Nothing new is said after it.
             lock (_sync)
             {
-                var now = time.GetUtcNow();
-                _hangUpAt = (_playbackEndsAt > now ? _playbackEndsAt : now) + HangUpMargin;
+                _goodbyeSaid = true;
+                _closingSince ??= time.GetUtcNow();
+                _pendingResponses.Clear();
             }
 
             return;
@@ -488,7 +507,7 @@ public sealed class CallBridge(
             lock (_sync)
             {
                 state = _state;
-                hangUp = (_hangUpAt is { } at && now >= at)
+                hangUp = (_goodbyeSaid && !_responseActive && now >= _playbackEndsAt + HangUpMargin)
                     || (_closingSince is { } since && now - since >= ClosingBackstop && now >= _playbackEndsAt);
                 speaking = _responseActive || now < _playbackEndsAt;
                 quietSince = _lastCallerActivity > _playbackEndsAt ? _lastCallerActivity : _playbackEndsAt;

@@ -1,0 +1,245 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+
+namespace VoiceReset.Tests;
+
+/// <summary>
+/// The key in front of the /dev routes and the demo pages, over HTTP on the real host as it runs
+/// when hosted: outside Development, with a key configured.
+/// </summary>
+public sealed partial class DevAccessTests : IDisposable
+{
+    private const string Key = "test-dev-key-0123456789abcdef";
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voicereset-key-{Guid.NewGuid():N}.db");
+    private readonly WebApplicationFactory<Program> _factory;
+
+    public DevAccessTests()
+    {
+        _factory = Host("Production", Key);
+    }
+
+    public void Dispose()
+    {
+        _factory.Dispose();
+        SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { _dbPath, _dbPath + "-wal", _dbPath + "-shm" })
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("GET", "/dev/accounts")]
+    [InlineData("GET", "/dev/inbox/AB1234")]
+    [InlineData("GET", "/dev/tickets")]
+    [InlineData("GET", "/dev/tools")]
+    [InlineData("POST", "/dev/calls")]
+    [InlineData("GET", "/dev/calls/00000000000000000000000000000000")]
+    [InlineData("POST", "/dev/calls/00000000000000000000000000000000/hangup")]
+    [InlineData("GET", "/dev/calls/00000000000000000000000000000000/audio")]
+    [InlineData("POST", "/dev/calls/00000000000000000000000000000000/tools/resend_code")]
+    public async Task Every_dev_route_is_refused_without_the_key(string method, string path)
+    {
+        using var client = Client();
+
+        var bare = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path));
+        var wrong = new HttpRequestMessage(new HttpMethod(method), path);
+        wrong.Headers.Add("x-dev-key", Key + "x");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, bare.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(wrong)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_key_in_a_header_opens_the_dev_routes()
+    {
+        using var client = Client();
+        client.DefaultRequestHeaders.Add("x-dev-key", Key);
+
+        var accounts = await client.GetFromJsonAsync<JsonElement>("/dev/accounts");
+        var call = await client.PostAsync("/dev/calls", null);
+
+        Assert.Equal(2, accounts.GetArrayLength());
+        Assert.Equal(HttpStatusCode.OK, call.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_audio_route_does_not_exist_where_the_voice_service_is_not_configured()
+    {
+        using var client = Client();
+        client.DefaultRequestHeaders.Add("x-dev-key", Key);
+        var sessionId = (await (await client.PostAsync("/dev/calls", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetString();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/dev/calls/{sessionId}/audio")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/demo")]
+    [InlineData("/demo/console.js")]
+    [InlineData("/demo/inbox")]
+    [InlineData("/demo/inbox.js")]
+    public async Task A_demo_page_sends_a_browser_without_the_cookie_to_the_unlock_page(string path)
+    {
+        using var client = Client();
+
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/demo/unlock", response.Headers.Location!.OriginalString);
+    }
+
+    [Fact]
+    public async Task The_unlock_page_posts_only_to_itself_and_runs_no_script()
+    {
+        using var client = Client();
+
+        var response = await client.GetAsync("/demo/unlock");
+        var html = await response.Content.ReadAsStringAsync();
+        var csp = response.Headers.GetValues("Content-Security-Policy").Single();
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
+        Assert.Contains("default-src 'none'", csp);
+        Assert.Contains("form-action 'self'", csp);
+        Assert.DoesNotContain("script-src", csp);
+        Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("action=\"/demo/unlock\"", html);
+        Assert.DoesNotContain("not accepted", html);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/demo/console.css")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_right_key_sets_a_cookie_that_opens_the_pages_and_the_dev_routes()
+    {
+        using var client = Client(cookies: true);
+
+        var unlocked = await client.PostAsync("/demo/unlock", new FormUrlEncodedContent(new Dictionary<string, string> { ["key"] = Key }));
+        var cookie = unlocked.Headers.GetValues("Set-Cookie").Single();
+
+        Assert.Equal(HttpStatusCode.Redirect, unlocked.StatusCode);
+        Assert.Equal("/demo", unlocked.Headers.Location!.OriginalString);
+        Assert.StartsWith("voicereset_dev=", cookie);
+        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Key, cookie);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/demo")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/demo/inbox")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/dev/inbox/AB1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/demo/unlock")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("test-dev-key-0123456789abcdeX")]
+    [InlineData("test-dev-key")]
+    public async Task A_wrong_key_sets_no_cookie_and_says_so(string presented)
+    {
+        using var client = Client(cookies: true);
+
+        var refused = await client.PostAsync("/demo/unlock", new FormUrlEncodedContent(new Dictionary<string, string> { ["key"] = presented }));
+
+        Assert.Equal(HttpStatusCode.Redirect, refused.StatusCode);
+        Assert.Equal("/demo/unlock?refused", refused.Headers.Location!.OriginalString);
+        Assert.False(refused.Headers.Contains("Set-Cookie"));
+        Assert.Contains("That key was not accepted.", await client.GetStringAsync("/demo/unlock?refused"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/dev/inbox/AB1234")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_cookie_that_is_not_the_one_issued_opens_nothing()
+    {
+        using var client = Client();
+        var request = new HttpRequestMessage(HttpMethod.Get, "/dev/accounts");
+        request.Headers.Add("Cookie", "voicereset_dev=" + Key);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(request)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_reset_form_and_health_need_no_key()
+    {
+        using var client = Client();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/healthz")).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Unauthorized, (await client.GetAsync("/reset?token=not-a-real-token")).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Redirect, (await client.GetAsync("/reset?token=not-a-real-token")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Every_route_the_inbox_script_reads_is_one_the_host_maps()
+    {
+        using var client = Client();
+        client.DefaultRequestHeaders.Add("x-dev-key", Key);
+        var script = await client.GetStringAsync("/demo/inbox.js");
+        var paths = ApiPathPattern().Matches(script).Select(match => match.Groups[1].Value).Distinct().ToList();
+
+        Assert.True(paths.Count >= 4, "The pattern no longer finds the script's routes.");
+        Assert.DoesNotContain("innerHTML", script);
+        foreach (var template in paths)
+        {
+            var response = await client.GetAsync(TemplateHolePattern().Replace(template, "AB1234"));
+            Assert.True(response.IsSuccessStatusCode, $"{template} answered {(int)response.StatusCode}");
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("short-key")]
+    public void The_host_refuses_to_start_with_open_dev_routes_outside_development(string? key)
+    {
+        using var factory = Host("Production", key);
+
+        var failure = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("Mocks:DevKey", failure.ToString());
+    }
+
+    [Fact]
+    public async Task In_development_without_a_key_the_routes_are_open()
+    {
+        using var factory = Host("Development", null);
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/dev/accounts")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/demo")).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/demo/unlock")).StatusCode);
+    }
+
+    private HttpClient Client(bool cookies = false) => _factory.CreateClient(new WebApplicationFactoryClientOptions
+    {
+        AllowAutoRedirect = false,
+        HandleCookies = cookies,
+        BaseAddress = new Uri("https://localhost"),
+    });
+
+    private WebApplicationFactory<Program> Host(string environment, string? key) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseEnvironment(environment);
+            host.UseSetting("Mocks:Enabled", "true");
+            host.UseSetting("Mocks:DevEndpoints", "true");
+            host.UseSetting("Mocks:DevKey", key);
+            host.UseSetting("Store:Path", _dbPath);
+        });
+
+    // A route as the script writes it: a quoted or template string that starts with /dev/ or /healthz.
+    [GeneratedRegex(@"['`](/(?:dev/[^'`\s]*|healthz))['`]")]
+    private static partial Regex ApiPathPattern();
+
+    [GeneratedRegex(@"\$\{[^}]+\}")]
+    private static partial Regex TemplateHolePattern();
+}

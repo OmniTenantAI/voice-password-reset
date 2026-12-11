@@ -11,10 +11,17 @@ public sealed class MockOptions
     public bool Enabled { get; set; }
 
     /// <summary>
-    /// Expose /dev: the stand-in inbox and a way to drive a recovery without a phone. Anyone who
-    /// can reach the service can use them, so this is for a local or deliberately open demo only.
+    /// Expose /dev and the demo pages: the stand-in inbox and a way to drive a recovery without a
+    /// phone. Without <see cref="DevKey"/> anyone who can reach the service can use them, which
+    /// the host allows only in Development.
     /// </summary>
     public bool DevEndpoints { get; set; }
+
+    /// <summary>
+    /// When set, /dev and the demo pages are refused without this key. Required outside
+    /// Development; supply it from a secret store, never from a settings file.
+    /// </summary>
+    public string? DevKey { get; set; }
 
     /// <summary>Synthetic accounts the stand-in issuer knows. A trailing "!" marks an account that starts locked.</summary>
     public string[] Accounts { get; set; } = ["AB1234", "CD5678!"];

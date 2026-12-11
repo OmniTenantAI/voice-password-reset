@@ -40,6 +40,17 @@ else
         "No adapters for the interviewer's mock services exist yet. Set Mocks:Enabled=true to run with the in-process stand-ins.");
 }
 
+// The dev routes hand out the stand-in inbox, so outside Development they exist only behind a key.
+if (mocks is { Enabled: true, DevEndpoints: true }
+    && !builder.Environment.IsDevelopment()
+    && (mocks.DevKey?.Trim().Length ?? 0) < DevAccess.MinKeyLength)
+{
+    throw new InvalidOperationException(
+        $"Mocks:DevEndpoints outside Development needs Mocks:DevKey, at least {DevAccess.MinKeyLength} characters long.");
+}
+
+builder.Services.AddSingleton<DevAccess>();
+
 var voice = builder.Services.AddVoice(builder.Configuration);
 
 builder.Services.AddRateLimiter(limiter =>

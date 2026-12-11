@@ -1,25 +1,88 @@
+using Microsoft.AspNetCore.Http.Features;
+
 namespace VoiceReset.Api.Web;
 
 /// <summary>
-/// The demo console: a page that stands in for the phone call by pressing the voice agent's
-/// tools over the /dev routes. Mapped only where those routes are, so it is absent wherever they
-/// are. It handles no password: the reset form opens in a tab of its own.
+/// The demo pages: the console, which stands in for the phone call by pressing the voice agent's
+/// tools over the /dev routes, and the inbox, which a caller on a real call reads their code and
+/// link from. Mapped only where the /dev routes are, so they are absent wherever those are.
+///
+/// Contract:
+/// - With a dev key configured, every page and script here redirects to the unlock page until
+///   the browser holds the cookie it sets. The stylesheet and the unlock page itself are open.
+/// - No page here handles a password: the reset form opens in a tab of its own.
 /// </summary>
 public static class DemoConsoleEndpoints
 {
-    private const string ContentSecurityPolicy =
+    private const string UnlockPath = "/demo/unlock";
+    private const int MaxUnlockBodyBytes = 2048;
+
+    private const string PagePolicy =
         "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src data:; "
         + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+    private const string UnlockPolicy =
+        "default-src 'none'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
     public static void MapDemoConsole(this WebApplication app)
     {
         app.MapGet("/", () => Results.Redirect("/demo"));
-        app.MapGet("/demo", (HttpContext context) => Asset(context, "console.html", "text/html; charset=utf-8"));
-        app.MapGet("/demo/console.css", (HttpContext context) => Asset(context, "console.css", "text/css; charset=utf-8"));
-        app.MapGet("/demo/console.js", (HttpContext context) => Asset(context, "console.js", "text/javascript; charset=utf-8"));
+        app.MapGet("/demo/console.css", (HttpContext context) => Asset(context, "console.css", "text/css; charset=utf-8", PagePolicy));
+
+        var locked = app.MapGroup("/demo").AddEndpointFilter(async (context, next) =>
+            context.HttpContext.RequestServices.GetRequiredService<DevAccess>().Allows(context.HttpContext.Request)
+                ? await next(context)
+                : Results.Redirect(UnlockPath));
+        locked.MapGet("", (HttpContext context) => Asset(context, "console.html", "text/html; charset=utf-8", PagePolicy));
+        locked.MapGet("/console.js", (HttpContext context) => Asset(context, "console.js", "text/javascript; charset=utf-8", PagePolicy));
+        locked.MapGet("/inbox", (HttpContext context) => Asset(context, "inbox.html", "text/html; charset=utf-8", PagePolicy));
+        locked.MapGet("/inbox.js", (HttpContext context) => Asset(context, "inbox.js", "text/javascript; charset=utf-8", PagePolicy));
+
+        app.MapGet(UnlockPath, (HttpContext context, DevAccess access) =>
+            access.Allows(context.Request)
+                ? Results.Redirect("/demo")
+                : UnlockPage(context, refused: context.Request.Query.ContainsKey("refused")));
+
+        app.MapPost(UnlockPath, async (HttpContext context, DevAccess access, CancellationToken ct) =>
+        {
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            {
+                limit.MaxRequestBodySize = MaxUnlockBodyBytes;
+            }
+
+            if (!context.Request.HasFormContentType)
+            {
+                return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
+            }
+
+            var form = await context.Request.ReadFormAsync(ct);
+            if (!access.KeyMatches(form["key"].ToString()))
+            {
+                return Results.Redirect(UnlockPath + "?refused");
+            }
+
+            access.Grant(context);
+            return Results.Redirect("/demo");
+        }).RequireRateLimiting(ResetFormEndpoints.RateLimitPolicy);
     }
 
-    private static IResult Asset(HttpContext context, string name, string contentType)
+    private static IResult UnlockPage(HttpContext context, bool refused)
+    {
+        using var stream = typeof(DemoConsoleEndpoints).Assembly.GetManifestResourceStream("demo/unlock.html");
+        if (stream is null)
+        {
+            return Results.NotFound();
+        }
+
+        using var reader = new StreamReader(stream);
+        var html = reader.ReadToEnd().Replace(
+            "<!--refused-->",
+            refused ? "<p class=\"banner\" role=\"alert\">That key was not accepted.</p>" : string.Empty);
+        SetHeaders(context, UnlockPolicy);
+        return Results.Content(html, "text/html; charset=utf-8");
+    }
+
+    private static IResult Asset(HttpContext context, string name, string contentType, string policy)
     {
         var stream = typeof(DemoConsoleEndpoints).Assembly.GetManifestResourceStream("demo/" + name);
         if (stream is null)
@@ -27,11 +90,16 @@ public static class DemoConsoleEndpoints
             return Results.NotFound();
         }
 
+        SetHeaders(context, policy);
+        return Results.Stream(stream, contentType);
+    }
+
+    private static void SetHeaders(HttpContext context, string policy)
+    {
         var headers = context.Response.Headers;
         headers.CacheControl = "no-store";
         headers["Referrer-Policy"] = "no-referrer";
         headers.XContentTypeOptions = "nosniff";
-        headers.ContentSecurityPolicy = ContentSecurityPolicy;
-        return Results.Stream(stream, contentType);
+        headers.ContentSecurityPolicy = policy;
     }
 }

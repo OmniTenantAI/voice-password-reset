@@ -9,14 +9,18 @@ namespace VoiceReset.Api.Web;
 /// <summary>
 /// Stand-in mode only, and only when Mocks:DevEndpoints is set. Drives the same tool surface the
 /// voice agent uses, and shows the stand-in inbox, so the journey can be run and restarted
-/// without telephony. These routes have no authentication of their own, and the session view
-/// shows what a caller must never learn (whether the account exists).
+/// without telephony. Every route here is refused without the dev key when one is configured
+/// (<see cref="DevAccess"/>); the session view shows what a caller must never learn (whether
+/// the account exists).
 /// </summary>
 public static class DevEndpoints
 {
     public static void MapDevEndpoints(this WebApplication app)
     {
-        var dev = app.MapGroup("/dev");
+        var dev = app.MapGroup("/dev").AddEndpointFilter(async (context, next) =>
+            context.HttpContext.RequestServices.GetRequiredService<DevAccess>().Allows(context.HttpContext.Request)
+                ? await next(context)
+                : Results.Unauthorized());
 
         dev.MapGet("/inbox/{account}", (string account, MockEnterprise enterprise) => enterprise.ReadInbox(account));
 
@@ -62,6 +66,28 @@ public static class DevEndpoints
             await orchestrator.HeartbeatAsync(sessionId, ct);
             var outcome = await tools.InvokeAsync(sessionId, name, arguments, ct);
             return Results.Ok(new { status = outcome.Status, guidance = outcome.Guidance, endCall = outcome.EndCall });
+        });
+
+        // The call's audio without the telephone: the same bridge ACS's audio socket gets, speaking
+        // the same messages, for a session started over /dev/calls. Absent unless the voice service
+        // is configured.
+        dev.Map("/calls/{sessionId}/audio", async (string sessionId, HttpContext context, ISessionStore store) =>
+        {
+            if (context.RequestServices.GetService<CallBridgeFactory>() is not { } bridges
+                || await store.GetAsync(sessionId, context.RequestAborted) is not { CallActive: true } session
+                || session.State.IsTerminal())
+            {
+                return Results.NotFound();
+            }
+
+            if (!context.WebSockets.IsWebSocketRequest)
+            {
+                return Results.BadRequest();
+            }
+
+            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            await bridges.Create(sessionId, callConnectionId: null, socket).RunAsync(context.RequestAborted);
+            return Results.Empty;
         });
 
         dev.MapPost("/calls/{sessionId}/hangup", async (string sessionId, RecoveryOrchestrator orchestrator, CancellationToken ct) =>

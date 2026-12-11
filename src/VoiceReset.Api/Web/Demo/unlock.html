@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Voice password reset: demo access</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/demo/console.css">
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1>Voice password reset <span>demo access</span></h1>
+    <p class="lede">The demo console and the stand-in inbox are behind a key, because the inbox shows
+      verification codes and reset links. This is the demo's access key, not an account password.</p>
+  </div>
+</header>
+
+<!--refused-->
+
+<main class="narrow">
+  <section class="panel" aria-labelledby="unlock-title">
+    <div class="panel-head">
+      <h2 id="unlock-title">Enter the demo key</h2>
+    </div>
+    <form class="say" method="post" action="/demo/unlock" autocomplete="off">
+      <!-- Gives a browser's password manager a name to file the key under. The server ignores it. -->
+      <input type="text" name="username" value="voice-reset-demo" autocomplete="username" hidden>
+      <label for="key">Demo key</label>
+      <div class="row">
+        <input id="key" name="key" type="password" maxlength="200" required autofocus spellcheck="false">
+        <button type="submit" class="primary">Open the demo</button>
+      </div>
+    </form>
+    <p class="note spaced">The key stays in this browser as a cookie for a week. The reset form itself needs no
+      key: it is opened by the single-use link.</p>
+  </section>
+</main>
+</body>
+</html>

@@ -178,6 +178,35 @@ public sealed class CallBridgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task End_call_waits_for_goodbye_audio_that_arrives_after_it_before_hanging_up()
+    {
+        await FinishGreetingAsync();
+        var started = DateTime.UtcNow;
+
+        // The speech service synthesises the goodbye separately from the model's text, so the tool
+        // call can arrive while most of the audio is still to come.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose(); // end_call has been handled
+        var halfSecond = new string('A', 32000); // 24000 bytes of PCM 24 kHz 16-bit mono
+        for (var i = 0; i < 6; i++)
+        {
+            await SendAsync(_model, """{"type":"response.audio.delta","delta":"AUDIO"}""".Replace("AUDIO", halfSecond));
+            (await NextAsync(_acs)).Dispose();
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.False(_bridge.IsCompleted, "The call was hung up while the goodbye was still playing.");
+        Assert.Empty(_h.Calls.HungUp);
+
+        await SendAsync(_model, """{"type":"response.done"}""");
+        await _bridge.WaitAsync(Patience);
+
+        Assert.True(DateTime.UtcNow - started >= TimeSpan.FromSeconds(3), "The call was hung up before three seconds of goodbye could play.");
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
     public async Task A_dropped_call_ends_the_bridge_and_closes_the_session_truthfully()
     {
         await FinishGreetingAsync();

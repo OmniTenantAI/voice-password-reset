@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Voice password reset: caller's inbox</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/demo/console.css">
+</head>
+<body>
+<header class="top">
+  <div class="title">
+    <h1>Voice password reset <span>caller's inbox</span></h1>
+    <p class="lede">Keep this page open while you are on the phone. It is the stand-in mailbox for the synthetic
+      account: read the verification code to the agent, then open the reset link here. Never say a password on the call.</p>
+  </div>
+  <dl class="build" id="build"></dl>
+</header>
+
+<p class="banner" id="error" role="alert" hidden></p>
+
+<main class="grid two">
+  <section class="panel" aria-labelledby="inbox-title">
+    <div class="panel-head">
+      <h2 id="inbox-title">Inbox</h2>
+      <span class="pill quiet" id="inbox-account">no account</span>
+    </div>
+    <form class="say" id="account-form" autocomplete="off">
+      <label for="account">Account identifier you give the agent</label>
+      <div class="row">
+        <select id="account"></select>
+      </div>
+    </form>
+    <p class="note spaced">Newest first. A code lasts two minutes and a link ten.</p>
+    <ul class="inbox" id="inbox"></ul>
+  </section>
+
+  <section class="panel" aria-labelledby="tickets-title">
+    <div class="panel-head">
+      <h2 id="tickets-title">Support tickets</h2>
+    </div>
+    <p class="note">One ticket is recorded when a recovery closes, with what really happened.</p>
+    <ul class="inbox" id="tickets"></ul>
+
+    <h3>Stand-in accounts</h3>
+    <ul class="accounts" id="accounts"></ul>
+    <p class="note spaced"><a href="/demo">Open the demo console</a>, which drives a call without a phone.</p>
+  </section>
+</main>
+
+<script src="/demo/inbox.js"></script>
+</body>
+</html>

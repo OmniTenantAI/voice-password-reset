@@ -166,3 +166,10 @@ label { display: block; font-size: 13px; font-weight: 550; margin-bottom: .25rem
 .more summary { cursor: pointer; font-weight: 650; }
 .more ul { margin-top: .6rem; display: grid; gap: .35rem; }
 .more .surface { margin-top: .6rem; }
+
+/* The inbox and unlock pages */
+.grid.two { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+@media (max-width: 1100px) { .grid.two { grid-template-columns: minmax(0, 1fr); } }
+.narrow { max-width: 34rem; margin-top: 1.25rem; }
+.spaced { margin-top: .9rem; }
+.note a { color: var(--accent); }
