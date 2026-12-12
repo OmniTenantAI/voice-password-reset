@@ -87,9 +87,21 @@ public sealed class RecoveryOrchestrator(
             }
 
             var identifier = SpokenInput.NormalizeIdentifier(spokenIdentifier);
-            return identifier is null
-                ? ToolOutcome.NeedIdentifier
-                : await IssueChallengeAsync(session, identifier, ct);
+            if (identifier is null)
+            {
+                return ToolOutcome.NeedIdentifier;
+            }
+
+            // The same start arriving again is one request delivered twice: it gets the same
+            // answer and does not spend one of the call's codes. A new code is resend_code's job.
+            if (session is { State: RecoveryState.CodeSent, CodeSentAt: { } sentAt }
+                && string.Equals(session.AccountIdentifier, identifier, StringComparison.Ordinal)
+                && time.GetUtcNow() - sentAt < _options.DuplicateStartWindow)
+            {
+                return ToolOutcome.CodeSent(_options.CodeLength);
+            }
+
+            return await IssueChallengeAsync(session, identifier, ct);
         }, ct);
 
     public Task<ToolOutcome> ResendCodeAsync(string sessionId, CancellationToken ct) =>

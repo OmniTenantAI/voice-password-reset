@@ -17,6 +17,66 @@ public sealed class BreakTheCoreTests : IDisposable
 
     public void Dispose() => _h.Dispose();
 
+    // ---- the same request delivered more than once ------------------------------------------
+
+    [Theory]
+    [InlineData(Harness.Account)]
+    [InlineData("ZZ9999")]
+    public async Task The_same_start_delivered_five_times_at_once_sends_one_code(string account)
+    {
+        var id = await _h.NewCallAsync();
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 5)
+            .Select(_ => _h.Orchestrator.StartRecoveryAsync(id, account, default)));
+
+        Assert.All(outcomes, outcome => Assert.Equal("code_sent", outcome.Status));
+        var session = await _h.SessionAsync(id);
+        Assert.Equal(RecoveryState.CodeSent, session.State);
+        Assert.Equal(1, session.ChallengesIssued);
+        Assert.Empty(_h.Tickets.Tickets);
+    }
+
+    [Fact]
+    public async Task A_start_repeated_after_the_duplicate_window_is_a_new_code()
+    {
+        var id = await _h.NewCallAsync();
+        await _h.Orchestrator.StartRecoveryAsync(id, Harness.Account, default);
+        var first = _h.CodeFor(Harness.Account);
+
+        _h.Time.Advance(_h.Recovery.DuplicateStartWindow + TimeSpan.FromSeconds(1));
+        var outcome = await _h.Orchestrator.StartRecoveryAsync(id, Harness.Account, default);
+
+        Assert.Equal("code_sent", outcome.Status);
+        Assert.Equal(2, (await _h.SessionAsync(id)).ChallengesIssued);
+        Assert.Equal("wrong_code", (await _h.Orchestrator.SubmitCodeAsync(id, first, default)).Status);
+    }
+
+    [Fact]
+    public async Task A_corrected_identifier_inside_the_duplicate_window_is_still_a_new_code()
+    {
+        var id = await _h.NewCallAsync();
+        await _h.Orchestrator.StartRecoveryAsync(id, Harness.LockedAccount, default);
+
+        var outcome = await _h.Orchestrator.StartRecoveryAsync(id, Harness.Account, default);
+
+        Assert.Equal("code_sent", outcome.Status);
+        var session = await _h.SessionAsync(id);
+        Assert.Equal(Harness.Account, session.AccountIdentifier);
+        Assert.Equal(2, session.ChallengesIssued);
+    }
+
+    [Fact]
+    public async Task A_resend_is_never_taken_for_a_duplicate_start()
+    {
+        var id = await _h.NewCallAsync();
+        await _h.Orchestrator.StartRecoveryAsync(id, Harness.Account, default);
+
+        var outcome = await _h.Orchestrator.ResendCodeAsync(id, default);
+
+        Assert.Equal("code_sent", outcome.Status);
+        Assert.Equal(2, (await _h.SessionAsync(id)).ChallengesIssued);
+    }
+
     // ---- hostile input --------------------------------------------------------------------
 
     [Theory]

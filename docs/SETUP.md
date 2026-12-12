@@ -76,7 +76,7 @@ Tools: `start_recovery {"account_identifier"}`, `submit_verification_code {"code
 
 ### Checking a submission and attacking a deployment
 
-`scripts/assess.ps1` (PowerShell 7) reads a submission file and tests the deployment it names. It has four
+`scripts/assess.ps1` (PowerShell 7) reads a submission file and tests the deployment it names. It has five
 parts, chosen with `-Run`:
 
 | Part | What it does | Needs |
@@ -85,16 +85,19 @@ parts, chosen with `-Run`:
 | `probe` | Requests no credential is needed for: junk, oversized and script-carrying input to the form, what a script sends in place of a browser (a bare POST, `HEAD`, a form with 1,500 fields, a broken multipart body), the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit. | Nothing |
 | `journey` | The recovery's failure paths through `/dev`: replayed and cross-call links, cancel then the link, wrong and repeated codes, password policy, malformed tool arguments, eight calls at once, dropped calls. | The dev key; stand-in services |
 | `calls` | Scripted callers that speak to the agent over the dev audio socket with Windows speech synthesis, judged by the tool calls the agent made, the final state and the ticket. | The dev key; Windows; the voice service |
+| `plan` | An attack plan read from JSON (`scripts/attack-plan.json`, or `-Plan <file>`): 99 cases, one result row each. Not part of `all`. | As below |
 
 ```
 pwsh scripts/assess.ps1                                   # json and probe against docs/submission.json
 pwsh scripts/assess.ps1 -Run all -DevKeyFile <path>       # everything; the key file stays outside the repository
 pwsh scripts/assess.ps1 -Run journey -BaseUrl http://localhost:5080
+pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path>      # the attack plan; about 40 minutes
+pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Case two-wrong-codes,giant-frame
 ```
 
 It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
-spoken. `journey` and `calls` change the stand-in world (passwords, the locked account, tickets), and
-`probe` ends by tripping the form's rate limit for a minute. The key is read from the file and sent only to
+spoken. `journey`, `calls` and `plan` change the stand-in world (passwords, the locked account, tickets), and
+`probe` and `plan` end by tripping the form's rate limit for a minute. The key is read from the file and sent only to
 the host under test.
 
 Each run also writes a results page, `reports/assess-<timestamp>.html`: the verdict, the host and commit
@@ -102,6 +105,19 @@ tested, and every check with its detail. `-ReportDir` puts it elsewhere and `-No
 never holds the dev key and shows only the last four digits of the phone number. A run that stops part way
 still writes a page, marked as stopped early. `reports/` is kept out of git because a page names the
 deployment it tested.
+
+**The attack plan.** `scripts/attack-plan.json` holds the attacks as data, so a case can be added without
+touching the tool. It has three lists, and every case says in `why` what must stay true:
+
+| List | Cases | What a case is | Needs |
+|---|---|---|---|
+| `requests` | 57 | One raw HTTP request and what the answer may be: the status, text it must or must not hold, headers it must not set. A 5xx or a stack trace always fails. | Nothing, except five that send the dev key |
+| `sessions` | 27 | Steps on the tool surface the voice model is given (`tool`, `form`, `hangup`, a burst of the same call at once, reading the code or link from the stand-in inbox), then the state, ticket and tool trail that must result. | The dev key; stand-in services |
+| `calls` | 15 | A scripted caller: speech, keypad tones, raw frames, silence, a dropped line. Judged by the same backend facts. A call ends when the caller hangs up, so an unfinished one ends `Abandoned`. | The dev key; Windows; the voice service |
+
+`not_covered` in the file names what the plan cannot reach from outside the process: dialling the number,
+a backend that times out or lies, a restart mid-call, and a link left to expire. The test suite covers the
+last three. One case waits 125 seconds for a code to expire.
 
 ### Container
 
@@ -267,6 +283,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
 | `Recovery__MinStartResponse`, `Recovery__MinVerifyResponse` | Response-time floors that keep known and unknown accounts alike. |
 | `Recovery__OrphanAfter`, `Recovery__ReconcileInterval` | Reconciler timing. |
+| `Recovery__MaxChallengesPerCall`, `Recovery__DuplicateStartWindow` | Codes one call may ask for, and how soon a repeated start counts as the same request. |
 | `GIT_COMMIT` | Commit reported by `/healthz` (set by the image build). |
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | Set to `true` behind a TLS-terminating ingress so scheme and client address are correct. |
 
@@ -348,6 +365,10 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   the same identifier ends the older call's attempt, as the stand-in issuer does for a real account. That
   rule is stored, so it survives a restart. It mirrors the stand-in and must be matched to the real issuer's
   rule when the contract arrives.
+- **Codes per call.** A call may ask for three codes: the first, plus resends or a corrected identifier. The
+  next request closes the call as an escalation. A `start_recovery` for the account whose code was sent in
+  the last five seconds (`Recovery__DuplicateStartWindow`) is the same request delivered again: it gets the
+  same answer, sends nothing and does not count. `resend_code` always sends a new code.
 - **Limits a caller cannot talk past.** A call ends at `Voice__MaxCallSeconds` whatever is said or keyed.
   Keys left from an abandoned keypad entry are discarded after `Voice__KeypadIdleSeconds` and after every
   step, so a fragment is never joined to the next entry. Keys that arrive while an entry is being checked
@@ -474,3 +495,8 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-11 | `scripts/assess.ps1 -Run probe,journey` against a local run of this build outside Development, with a throwaway key | 48 passed, 0 failed, 1 skipped (the tool skips the dev-route refusals on localhost) |
 | 2026-12-11 | Raw requests to that local run, for what the in-memory test host cannot show | a null byte in a path 400; an encoded slash 404; dot segments 401; a 300 KB form body 413 on `/reset` and `/demo/unlock`. The first run logged that body as an unhandled exception; after the change the log held no fault |
 | 2026-12-11 | The tool's results page: `-Run json,probe` against the hosted demo (on `428613c`), a run stopped by a missing file, and `-NoReport` | a page with all 53 rows, no key and only the last four digits of the number; a page marked stopped early; no page |
+| 2026-12-11 | Commit `07674f5` deployed to the hosted demo; `scripts/assess.ps1 -Run json,probe,journey` against it with the dev key | `/healthz` reported the pinned commit; 92 checks passed, 0 failed |
+| 2026-12-11 | `scripts/assess.ps1 -Run calls` against the hosted demo on `07674f5`: nine scripted callers, synthesized voice, no telephone | 15 of 15 checks passed |
+| 2026-12-12 | `scripts/assess.ps1 -Run plan` against the hosted demo on `07674f5`, restarted clean first: all 99 cases of `scripts/attack-plan.json` | 95 held, 4 failed. One was real: the same `start_recovery` delivered five times at once sent three codes and then closed the call as `challenge_limit`. Three were the plan's own: a caller who hangs up leaves the call `Abandoned`, which two cases did not allow, and one scripted caller said "stop" before asking for a person, so the agent cancelled. No request drew a 5xx, no session reached a state it should not, and no spoken case was verified or sent a link it should not have been |
+| 2026-12-12 | The duplicate start, as a test before the fix | failed: 2 of 5 answers were `escalated`. After the fix `dotnet test` is 427 passed, 0 failed |
+| 2026-12-12 | `-Run plan` again: the 84 request and session cases against a local Development run of the fixed build, and the three corrected spoken cases against the hosted demo | local: 60 passed, 0 failed, 24 skipped (the tool skips the key and telephony refusals on localhost); hosted: 3 passed, 0 failed. The fix itself has not run on the hosted demo, and none of this was a phone call |

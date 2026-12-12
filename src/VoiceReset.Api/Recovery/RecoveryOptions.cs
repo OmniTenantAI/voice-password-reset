@@ -16,6 +16,9 @@ public sealed class RecoveryOptions
     /// <summary>Codes one call may ask for: the first, plus resends or a corrected identifier.</summary>
     public int MaxChallengesPerCall { get; set; } = 3;
 
+    /// <summary>A start for the account whose code was sent this recently is the same request delivered again, not a new one.</summary>
+    public TimeSpan DuplicateStartWindow { get; set; } = TimeSpan.FromSeconds(5);
+
     public TimeSpan LinkLifetime { get; set; } = TimeSpan.FromMinutes(10);
 
     /// <summary>Slack after the link's lifetime before this service treats it as expired.</summary>

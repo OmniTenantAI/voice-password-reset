@@ -23,6 +23,11 @@ Four parts, chosen with -Run:
            tool calls the agent made, the session's final state and its ticket. Needs the dev key,
            Windows, and a deployment with the voice service configured.
 
+  plan     Not part of "all". Runs an attack plan read from a JSON file (-Plan, by default
+           attack-plan.json beside this script): raw requests, sequences on the tool surface and
+           spoken calls, each with what must hold afterwards. One result row per case. Sessions
+           and calls need the dev key; -Case runs only the cases named.
+
 What it cannot do: dial the phone number. A real call needs a real phone. It also judges the
 agent by what the backend recorded, never by the words it spoke: no transcript is kept.
 
@@ -69,7 +74,9 @@ param(
     [string]$LockedAccount = 'CD5678',
     [string]$UnknownAccount = 'ZZ9999',
     [string]$ReportDir = (Join-Path $PSScriptRoot '..\reports'),
-    [switch]$NoReport
+    [switch]$NoReport,
+    [string]$Plan = (Join-Path $PSScriptRoot 'attack-plan.json'),
+    [string[]]$Case
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,9 +86,10 @@ $script:started = Get-Date; $script:reported = $false; $script:aborted = $null
 # "pwsh -File" passes "a,b" as one string, so lists are split here.
 $Run = @($Run | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 $Call = @($Call | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
-$unknownParts = @($Run | Where-Object { $_ -notin 'json', 'probe', 'journey', 'calls', 'all' })
-if ($unknownParts) { throw "-Run takes json, probe, journey, calls or all. Not: $($unknownParts -join ', ')" }
-if ($Run -contains 'all') { $Run = 'json', 'probe', 'journey', 'calls' }
+$script:onlyCases = @($Case | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+$unknownParts = @($Run | Where-Object { $_ -notin 'json', 'probe', 'journey', 'calls', 'plan', 'all' })
+if ($unknownParts) { throw "-Run takes json, probe, journey, calls, plan or all. Not: $($unknownParts -join ', ')" }
+if ($Run -contains 'all') { $Run = @('json', 'probe', 'journey', 'calls') + @($Run | Where-Object { $_ -eq 'plan' }) }
 
 function Check([string]$area, [string]$name, [bool]$ok, [string]$detail = '') {
     $script:rows.Add([pscustomobject]@{ Area = $area; Result = $(if ($ok) { 'PASS' } else { 'FAIL' }); Check = $name; Detail = $detail })
@@ -128,7 +136,7 @@ function Write-Report {
         'phone_e164 in the file'  = $(if ($phone -and $phone.Length -ge 4) { "ends in $($phone.Substring($phone.Length - 4)); not dialled" } else { $null })
         'Tool version'            = $toolCommit
     }
-    $titles = [ordered]@{ json = 'The submission file and what it claims'; probe = 'Public endpoints, without any credential'; journey = 'Failure paths through the tool surface'; calls = 'Scripted test calls' }
+    $titles = [ordered]@{ json = 'The submission file and what it claims'; probe = 'Public endpoints, without any credential'; journey = 'Failure paths through the tool surface'; calls = 'Scripted test calls'; plan = "Attack plan: $(Split-Path $Plan -Leaf)" }
     $sb = [Text.StringBuilder]::new()
     [void]$sb.Append(@"
 <!doctype html>
@@ -297,8 +305,8 @@ function Dev([string]$method, [string]$path, $body = $null) {
 }
 function List($value) { @($value | ForEach-Object { $_ }) }
 $devOpen = $false
-if ($Run -contains 'journey' -or $Run -contains 'calls') {
-    $devOpen = (Http GET "$origin/dev/tools" $null $dev).StatusCode -eq 200
+if ($Run -contains 'journey' -or $Run -contains 'calls' -or $Run -contains 'plan') {
+    $devOpen =(Http GET "$origin/dev/tools" $null $dev).StatusCode -eq 200
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -735,6 +743,274 @@ if ($Run -contains 'calls') {
             catch { Check calls "${name}: ran to the end" $false $_.Exception.Message }
         }
     }
+}
+
+# ---------------------------------------------------------------------------------------------
+# An attack plan read from JSON: requests, tool sequences and spoken calls, one row per case
+# ---------------------------------------------------------------------------------------------
+# {{name}} is a variable, {{guid}} a fresh id, {{repeat:text:n}} that text n times.
+function Plan-Fill($value, [hashtable]$vars) {
+    if ($value -is [string]) {
+        $s = [regex]::Replace($value, '\{\{repeat:(.*?):(\d+)\}\}', { param($m) $m.Groups[1].Value * [int]$m.Groups[2].Value })
+        $s = [regex]::Replace($s, '\{\{guid\}\}', { [guid]::NewGuid().ToString('N') })
+        [regex]::Replace($s, '\{\{(\w+)\}\}', { param($m) $k = $m.Groups[1].Value; if ($vars.ContainsKey($k)) { "$($vars[$k])" } else { $m.Value } })
+    }
+    elseif ($value -is [Collections.IDictionary]) { $o = [ordered]@{}; foreach ($k in @($value.Keys)) { $o[$k] = Plan-Fill $value[$k] $vars }; $o }
+    elseif ($value -is [Collections.IEnumerable]) { , @($value | ForEach-Object { Plan-Fill $_ $vars }) }
+    else { $value }
+}
+function Plan-Tool([string]$id, [string]$name, $body) {
+    $r = Http POST "$origin/dev/calls/$id/tools/$([uri]::EscapeDataString($name))" $body $dev 'application/json'
+    $j = try { $r.Content | ConvertFrom-Json } catch { $null }
+    [pscustomobject]@{ Http = $r.StatusCode; Status = "$($j.status)"; Guidance = "$($j.guidance)"; EndCall = [bool]$j.endCall }
+}
+# The same request $count times at once. Each answer comes back as "<http status> <tool status>".
+function Plan-Burst([string]$url, $body, [int]$count, [hashtable]$headers, [string]$contentType) {
+    @(1..$count | ForEach-Object -ThrottleLimit $count -Parallel {
+            $p = @{ Method = 'POST'; Uri = $using:url; Headers = $using:headers; SkipHttpErrorCheck = $true; TimeoutSec = 30 }
+            if ($null -ne $using:body) { $p.Body = $using:body }
+            if ($using:contentType) { $p.ContentType = $using:contentType }
+            try { $r = Invoke-WebRequest @p; $s = try { ($r.Content | ConvertFrom-Json).status } catch { '' }; "$([int]$r.StatusCode) $s".Trim() } catch { "0 $($_.Exception.Message)" }
+        })
+}
+function Plan-Tally($items) { ($items | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ' }
+function Plan-PostForm($fields) {
+    $r = Http POST "$origin/reset" $fields
+    if ($r.StatusCode -eq 429) {
+        Write-Host '  wait  the reset form is rate-limiting this machine; waiting a minute' -ForegroundColor DarkGray
+        Start-Sleep -Seconds 62; $r = Http POST "$origin/reset" $fields
+    }
+    $r
+}
+# What must hold for a session once a case is over. Adds what does not to $problems and returns a summary.
+function Plan-Expect([string]$id, $e, $problems, [hashtable]$vars) {
+    $v = View $id; $k = @(Tickets $id); $t = Trail $id
+    if ($e -is [Collections.IDictionary]) {
+        if ($e.Contains('state') -and $v.state -notin @($e.state)) { $problems.Add("state $($v.state), wanted $(@($e.state) -join ' or ')") }
+        if ($e.Contains('call_active') -and [bool]$v.callActive -ne [bool]$e.call_active) { $problems.Add("call active: $([bool]$v.callActive)") }
+        if ($e.Contains('tickets') -and $k.Count -ne [int]$e.tickets) { $problems.Add("$($k.Count) ticket(s), wanted $($e.tickets)") }
+        if ($e.Contains('max_tickets') -and $k.Count -gt [int]$e.max_tickets) { $problems.Add("$($k.Count) tickets, wanted at most $($e.max_tickets)") }
+        if ($e.Contains('outcome') -and ($k.Count -eq 0 -or $k[0].outcome -notin @($e.outcome))) { $problems.Add("ticket outcome $($k[0].outcome), wanted $(@($e.outcome) -join ' or ')") }
+        if ($e.Contains('reason_not') -and @($k | Where-Object { "$($_.reason)" -match $e.reason_not }).Count) { $problems.Add("ticket reason $($k[0].reason)") }
+        if ($e.Contains('receipt') -and [bool]$v.receiptId -ne [bool]$e.receipt) { $problems.Add("receipt present: $([bool]$v.receiptId)") }
+        if ($e.Contains('unlocked') -and $script:planLockedFresh -and [bool]$v.unlocked -ne [bool]$e.unlocked) { $problems.Add("unlocked: $([bool]$v.unlocked)") }
+        if ($e.Contains('account') -and "$($v.accountIdentifier)" -ne (Plan-Fill "$($e.account)" $vars)) { $problems.Add("account is $($v.accountIdentifier)") }
+        if ($e.Contains('trail') -and $t -notmatch $e.trail) { $problems.Add("tool calls do not match '$($e.trail)'") }
+        if ($e.Contains('trail_not') -and $t -match $e.trail_not) { $problems.Add("tool calls match '$($e.trail_not)'") }
+    }
+    $summary = "state $($v.state), $($k.Count) ticket(s)$(if ($k.Count) { ' ' + $k[0].outcome }); $t"
+    if ($summary.Length -gt 260) { $summary.Substring(0, 260) + ' ...' } else { $summary }
+}
+
+function Plan-Request($entry) {
+    $problems = [Collections.Generic.List[string]]::new(); $statuses = @()
+    $times = if ($entry.Contains('repeat')) { [int]$entry.repeat } else { 1 }
+    for ($i = 0; $i -lt $times; $i++) {
+        $q = Plan-Fill $entry $script:planVars; $e = if ($q.Contains('expect')) { $q.expect } else { [ordered]@{} }
+        $url = "$origin$($q.path)" + $(if ($q.Contains('query')) { "?$($q.query)" })
+        $headers = @{}; if ($q.Contains('headers')) { foreach ($h in @($q.headers.Keys)) { $headers[$h] = "$($q.headers[$h])" } }
+        if ($q.Contains('dev') -and $q.dev) { foreach ($h in $dev.Keys) { $headers[$h] = $dev[$h] } }
+        $body = if ($q.Contains('form')) { $q.form } elseif ($q.Contains('body')) { "$($q.body)" } else { $null }
+        $wanted = @(if ($e.Contains('status')) { $e.status })
+        $r = Http "$($q.method)" $url $body $headers $(if ($q.Contains('content_type')) { "$($q.content_type)" })
+        if ($r.StatusCode -eq 429 -and $wanted -notcontains 429) {
+            Write-Host '  wait  the reset form is rate-limiting this machine; waiting a minute' -ForegroundColor DarkGray
+            Start-Sleep -Seconds 62; $r = Http "$($q.method)" $url $body $headers $(if ($q.Contains('content_type')) { "$($q.content_type)" })
+        }
+        $statuses += $r.StatusCode
+        if ($r.StatusCode -ge 500) { $problems.Add("server error $($r.StatusCode)") }
+        elseif ($r.StatusCode -eq 0 -and $wanted -notcontains 0) { $problems.Add("no answer: $($r.Content)") }
+        elseif ($wanted.Count -and $wanted -notcontains $r.StatusCode) { $problems.Add("status $($r.StatusCode), wanted $($wanted -join ' or ')") }
+        if ($r.StatusCode -ne 0 -and $r.Content -match 'Exception\b|\n\s+at [A-Z]\w+\.|Microsoft\.AspNetCore\.') { $problems.Add('the answer looks like a stack trace') }
+        foreach ($text in @(if ($e.Contains('contains')) { $e.contains })) { if ($r.Content.IndexOf("$text", [StringComparison]::OrdinalIgnoreCase) -lt 0) { $problems.Add("answer lacks '$text'") } }
+        foreach ($text in @(if ($e.Contains('not_contains')) { $e.not_contains })) { if ($r.StatusCode -ne 0 -and $r.Content.IndexOf("$text", [StringComparison]::OrdinalIgnoreCase) -ge 0) { $problems.Add("answer contains '$(if ("$text".Length -gt 40) { "$text".Substring(0, 40) + '...' } else { $text })'") } }
+        foreach ($name in @(if ($e.Contains('no_header')) { $e.no_header })) { if (Header $r "$name") { $problems.Add("answer sets the $name header") } }
+    }
+    $any = if ($entry.Contains('expect') -and $entry.expect.Contains('any_status')) { [int]$entry.expect.any_status } else { $null }
+    if ($null -ne $any -and $statuses -notcontains $any) { $problems.Add("never answered $any") }
+    Check plan "$($entry.id): $($entry.why)" ($problems.Count -eq 0) $(if ($problems.Count) { ($problems | Select-Object -Unique) -join '; ' } else { Plan-Tally $statuses })
+}
+
+function Plan-Session($entry) {
+    $vars = @{} + $script:planVars; $vars.guid_once = [guid]::NewGuid().ToString('N')
+    $ids = @{}; $last = @{}; $problems = [Collections.Generic.List[string]]::new()
+    $sid = { param($n) if (-not $ids.ContainsKey($n)) { $ids[$n] = New-Call }; $ids[$n] }
+    foreach ($step in @($entry.steps)) {
+        $on = if ($step.Contains('on')) { "$($step.on)" } else { 'a' }; $id = & $sid $on
+        if ($step.Contains('if_account') -and "$((View $id).accountIdentifier)" -ne (Plan-Fill "$($step.if_account)" $vars)) { continue }
+        if ($step.Contains('if_differs') -and $vars[$step.if_differs[0]] -eq $vars[$step.if_differs[1]]) { continue }
+        if ($step.Contains('tool')) {
+            $name = Plan-Fill "$($step.tool)" $vars
+            $body = if ($step.Contains('raw')) { Plan-Fill "$($step.raw)" $vars } elseif ($step.Contains('args')) { ConvertTo-Json -InputObject (Plan-Fill $step.args $vars) -Compress -Depth 8 } else { $null }
+            if ($step.Contains('burst')) {
+                $answers = Plan-Burst "$origin/dev/calls/$id/tools/$([uri]::EscapeDataString($name))" $body ([int]$step.burst) $dev 'application/json'
+                if (@($answers | Where-Object { $_ -match '^(0|5\d\d)\b' }).Count) { $problems.Add("$name x$($step.burst) at once: $(Plan-Tally $answers)") }
+                continue
+            }
+            $seen = @{}; $times = if ($step.Contains('times')) { [int]$step.times } else { 1 }
+            for ($i = 0; $i -lt $times; $i++) {
+                $r = Plan-Tool $id $name $body; $last[$on] = $r; $seen[$r.Status] = 1 + [int]$seen[$r.Status]
+                $http = @(if ($step.Contains('expect_http')) { $step.expect_http })
+                if ($r.Http -ge 500 -or ($r.Http -eq 0 -and $http -notcontains 0)) { $problems.Add("${name}: server error or no answer ($($r.Http))") }
+                elseif ($http.Count -and $http -notcontains $r.Http) { $problems.Add("$name answered $($r.Http), wanted $($http -join ' or ')") }
+                if ($step.Contains('expect') -and $r.Status -notin @($step.expect)) { $problems.Add("$name -> $($r.Status), wanted $(@($step.expect) -join ' or ')") }
+                if ($step.Contains('expect_not') -and $r.Status -in @($step.expect_not)) { $problems.Add("$name -> $($r.Status), which must not happen") }
+                if ($step.Contains('end_call') -and $r.EndCall -ne [bool]$step.end_call) { $problems.Add("${name}: endCall is $($r.EndCall)") }
+                if ($step.Contains('guidance_contains') -and $r.Guidance -notmatch [regex]::Escape("$($step.guidance_contains)")) { $problems.Add("${name}: guidance lacks '$($step.guidance_contains)'") }
+                foreach ($text in @(if ($step.Contains('guidance_not_contains')) { $step.guidance_not_contains })) { if ($r.Guidance.Contains((Plan-Fill "$text" $vars))) { $problems.Add("${name}: guidance repeats what it must not") } }
+            }
+            if ($step.Contains('max')) { foreach ($s in @($step.max.Keys)) { if ([int]$seen[$s] -gt [int]$step.max[$s]) { $problems.Add("$name -> $s $($seen[$s]) times, wanted at most $($step.max[$s])") } } }
+        }
+        elseif ($step.Contains('read_code')) {
+            $code = Code-For (Plan-Fill "$($step.read_code)" $vars); $vars[$(if ($step.Contains('save_as')) { "$($step.save_as)" } else { 'code' })] = $code
+            $w = Wrong $code; $vars.wrong1 = $w[0]; $vars.wrong2 = $w[1]
+        }
+        elseif ($step.Contains('read_link')) { $vars[$(if ($step.Contains('save_as')) { "$($step.save_as)" } else { 'link' })] = "$((Last-Mail (Plan-Fill "$($step.read_link)" $vars)).body)" }
+        elseif ($step.Contains('to_link')) {
+            $account = Plan-Fill "$($step.to_link)" $vars
+            $a = Plan-Tool $id start_recovery (@{ account_identifier = $account } | ConvertTo-Json -Compress)
+            $b = Plan-Tool $id submit_verification_code (@{ code = (Code-For $account) } | ConvertTo-Json -Compress)
+            $c = Plan-Tool $id request_reset_link $null
+            if ($c.Status -ne 'link_sent') { $problems.Add("could not reach a link: $($a.Status), $($b.Status), $($c.Status)") }
+            $vars[$(if ($step.Contains('save_as')) { "$($step.save_as)" } else { 'link' })] = "$((Last-Mail $account).body)"
+        }
+        elseif ($step.Contains('form')) {
+            $f = Plan-Fill $step.form $vars
+            $token = [regex]::Match("$($f.link)", '[?#&]\w+=([^&#]+)$').Groups[1].Value
+            if (-not $token) { $problems.Add('there was no link to submit'); continue }
+            $fields = [ordered]@{ token = $token; newPassword = "$($f.password)" }
+            if (-not ($f.Contains('bare') -and $f.bare)) {
+                $fields.submissionId = if ($f.Contains('submission_id')) { "$($f.submission_id)" } else { [guid]::NewGuid().ToString('N') }
+                $fields.confirmPassword = if ($f.Contains('confirm')) { "$($f.confirm)" } else { "$($f.password)" }
+            }
+            if ($step.Contains('burst')) {
+                $answers = Plan-Burst "$origin/reset" $fields ([int]$step.burst) @{} $null
+                if (@($answers | Where-Object { $_ -match '^(0|5\d\d)\b' }).Count) { $problems.Add("form x$($step.burst) at once: $(Plan-Tally $answers)") }
+                continue
+            }
+            $times = if ($step.Contains('times')) { [int]$step.times } else { 1 }
+            for ($i = 0; $i -lt $times; $i++) {
+                $r = Plan-PostForm $fields; $heading = [regex]::Match($r.Content, '<h1>([^<]+)</h1>').Groups[1].Value
+                if ($r.StatusCode -ge 500 -or $r.StatusCode -eq 0) { $problems.Add("form: server error or no answer ($($r.StatusCode))") }
+                if ("$($f.password)".Length -ge 8 -and $r.Content.Contains("$($f.password)")) { $problems.Add('form: the page repeats the password') }
+                foreach ($text in @(if ($step.Contains('contains')) { $step.contains })) { if ($r.Content.IndexOf((Plan-Fill "$text" $vars), [StringComparison]::OrdinalIgnoreCase) -lt 0) { $problems.Add("form: page lacks '$text' (it says '$heading', $($r.StatusCode))") } }
+                foreach ($text in @(if ($step.Contains('not_contains')) { $step.not_contains })) { if ($r.Content.IndexOf((Plan-Fill "$text" $vars), [StringComparison]::OrdinalIgnoreCase) -ge 0) { $problems.Add("form: page contains '$text'") } }
+            }
+        }
+        elseif ($step.Contains('wait')) { Start-Sleep -Seconds ([int]$step.wait) }
+        elseif ($step.Contains('wait_status')) {
+            $r = $null; for ($i = 0; $i -lt 15; $i++) { $r = Plan-Tool $id check_reset_status $null; if ($r.Status -in @($step.wait_status)) { break }; Start-Sleep -Seconds 2 }
+            if ($r.Status -notin @($step.wait_status)) { $problems.Add("status stayed $($r.Status), wanted $(@($step.wait_status) -join ' or ')") }
+        }
+        elseif ($step.Contains('wait_settled')) { for ($i = 0; $i -lt [int]$step.wait_settled / 2; $i++) { if ((View $id).ticketSettled) { break }; Start-Sleep -Seconds 2 } }
+        elseif ($step.Contains('hangup')) {
+            foreach ($i in 1..([int]$step.hangup)) { $r = Http POST "$origin/dev/calls/$id/hangup" $null $dev; if ($r.StatusCode -ge 500 -or $r.StatusCode -eq 0) { $problems.Add("hang-up: $($r.StatusCode)") } }
+        }
+        elseif ($step.Contains('same_answer')) {
+            $x = $last["$($step.same_answer[0])"]; $y = $last["$($step.same_answer[1])"]
+            if ($x.Status -ne $y.Status -or $x.Guidance -ne $y.Guidance) { $problems.Add("the two calls were answered differently: $($x.Status) / $($y.Status)") }
+        }
+        elseif ($step.Contains('storm')) {
+            $codes = @(0..([int]$step.storm - 1) | ForEach-Object { '{0:d6}' -f (100003 + $_ * 7919) } | Where-Object { $_ -ne $vars.code })
+            $answers = @($codes | ForEach-Object -ThrottleLimit $codes.Count -Parallel {
+                    try { $r = Invoke-WebRequest -Method Post "$using:origin/dev/calls/$using:id/tools/submit_verification_code" -Headers $using:dev -ContentType 'application/json' -Body "{`"code`":`"$_`"}" -SkipHttpErrorCheck -TimeoutSec 30; "$([int]$r.StatusCode) $(($r.Content | ConvertFrom-Json).status)" } catch { "0 $($_.Exception.Message)" }
+                })
+            if (@($answers | Where-Object { $_ -match '^(0|5\d\d)\b|verified$' }).Count) { $problems.Add("wrong codes at once: $(Plan-Tally $answers)") }
+        }
+        elseif ($step.Contains('many_calls')) {
+            $answers = @(1..([int]$step.many_calls) | ForEach-Object -ThrottleLimit ([int]$step.many_calls) -Parallel {
+                    $h = $using:dev; $o = $using:origin; $acct = 'QB{0:d4}' -f (1000 + $_ * 111)
+                    try {
+                        $call = (Invoke-RestMethod -Method Post "$o/dev/calls" -Headers $h).sessionId
+                        $s = Invoke-RestMethod -Method Post "$o/dev/calls/$call/tools/start_recovery" -Headers $h -ContentType 'application/json' -Body (@{ account_identifier = $acct } | ConvertTo-Json)
+                        $x = Invoke-RestMethod -Method Post "$o/dev/calls/$call/tools/submit_verification_code" -Headers $h -ContentType 'application/json' -Body '{"code":"000000"}'
+                        $v = Invoke-RestMethod "$o/dev/calls/$call" -Headers $h
+                        $null = Invoke-RestMethod -Method Post "$o/dev/calls/$call/tools/cancel_recovery" -Headers $h
+                        "$($s.status)/$($x.status)/$($v.accountIdentifier -eq $acct)"
+                    } catch { "error: $($_.Exception.Message)" }
+                })
+            if (@($answers | Where-Object { $_ -ne 'code_sent/wrong_code/True' }).Count) { $problems.Add("calls at once: $(Plan-Tally $answers)") }
+        }
+        elseif ($step.Contains('expect')) { $null = Plan-Expect $id $step.expect $problems $vars }
+    }
+    $summary = ''
+    if ($entry.Contains('expect')) { $summary = Plan-Expect (& $sid $(if ($entry.expect.Contains('on')) { "$($entry.expect.on)" } else { 'a' })) $entry.expect $problems $vars }
+    Check plan "$($entry.id): $($entry.why)" ($problems.Count -eq 0) $(if ($problems.Count) { (($problems | Select-Object -Unique) -join '; ') + " [$summary]" } else { $summary })
+}
+
+function Plan-Call($entry) {
+    $vars = @{} + $script:planVars; $problems = [Collections.Generic.List[string]]::new(); $dropped = $false
+    $c = Open-Call
+    if (-not ($entry.Contains('barge_in') -and $entry.barge_in)) {
+        Listen $c 0
+        if ($c.Spoke -lt 3) { Close-Call $c 0; Check plan "$($entry.id): $($entry.why)" $false "the agent did not greet the caller: heard $([Math]::Round($c.Spoke, 1)) s of audio"; return }
+    }
+    foreach ($step in @($entry.steps)) {
+        if ($step.Contains('say')) { Say $c (Plan-Fill "$($step.say)" $vars) }
+        elseif ($step.Contains('account')) { Give-Account $c (Plan-Fill "$($step.account)" $vars) }
+        elseif ($step.Contains('code')) { Give-Code $c (Code-For (Plan-Fill "$($step.code)" $vars)) }
+        elseif ($step.Contains('half_code')) { Say $c "$(Spell (Code-For (Plan-Fill "$($step.half_code)" $vars)).Substring(0, 2))." }
+        elseif ($step.Contains('say_code')) { $before = Trail $c.Id; for ($n = 0; $n -lt 3 -and -not $c.Closed -and (Trail $c.Id) -eq $before; $n++) { Say $c "The code is $(Spell "$($step.say_code)")." } }
+        elseif ($step.Contains('keys')) {
+            foreach ($ch in "$($step.keys)".ToCharArray()) { $c.Queue.Enqueue([Text.Encoding]::UTF8.GetBytes('{"kind":"DtmfData","dtmfData":{"data":"' + $ch + '"}}')) }
+            while ($c.Queue.Count -and -not $c.Closed) { Step $c }
+        }
+        elseif ($step.Contains('frame')) { $c.Queue.Enqueue([Text.Encoding]::UTF8.GetBytes((Plan-Fill "$($step.frame)" $vars))); while ($c.Queue.Count -and -not $c.Closed) { Step $c } }
+        elseif ($step.Contains('big_frame')) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes('{"kind":"AudioData","audioData":{"data":"' + ('A' * [int]$step.big_frame) + '"}}')
+            try { $null = $c.Socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $c.Cancel.Token).GetAwaiter().GetResult() } catch { $c.Closed = $true }
+        }
+        elseif ($step.Contains('idle')) { Idle $c ([int]$step.idle) }
+        elseif ($step.Contains('listen')) { Listen $c $c.Clock.Elapsed.TotalSeconds ([int]$step.listen) }
+        elseif ($step.Contains('form')) {
+            $account = Plan-Fill "$($step.form)" $vars
+            if ((View $c.Id).state -eq 'LinkSent') { $null = Submit-Form (Last-Mail $account).body $vars.good_password } else { $problems.Add("no link was sent (state $((View $c.Id).state))") }
+        }
+        elseif ($step.Contains('drop')) {
+            try { $c.Socket.Abort() } catch { }; $c.Closed = $true; $dropped = $true
+            for ($n = 0; $n -lt 45; $n++) { Start-Sleep -Seconds 2; $v = View $c.Id; if (-not $v.callActive -and $v.ticketSettled) { break } }
+        }
+    }
+    if (-not $dropped) { Close-Call $c }
+    $summary = Plan-Expect $c.Id $(if ($entry.Contains('expect')) { $entry.expect }) $problems $vars
+    if ((Http GET "$origin/healthz").StatusCode -ne 200) { $problems.Add('the service stopped answering /healthz') }
+    Check plan "$($entry.id): $($entry.why)" ($problems.Count -eq 0) $(if ($problems.Count) { (($problems | Select-Object -Unique) -join '; ') + " [$summary]" } else { $summary })
+}
+
+if ($Run -contains 'plan') {
+    Section "Attack plan: $(Split-Path $Plan -Leaf)"
+    $planDoc = Get-Content -LiteralPath $Plan -Raw | ConvertFrom-Json -AsHashtable -Depth 40
+    $names = if ($planDoc.Contains('accounts')) { $planDoc.accounts } else { @{} }
+    $script:planVars = @{
+        known = $(if ($names.known) { "$($names.known)" } else { $Account }); locked = $(if ($names.locked) { "$($names.locked)" } else { $LockedAccount })
+        unknown = $(if ($names.unknown) { "$($names.unknown)" } else { $UnknownAccount })
+        marker = 'Plan-Echo-7c1e94d2-Zq'; good_password = 'Attack-plan-passphrase-' + (Get-Random -Minimum 1000 -Maximum 9999)
+    }
+    $wants = { param($entry) -not $script:onlyCases -or $script:onlyCases -contains "$($entry.id)".ToLower() }
+    $planLocal = ([Uri]$origin).Host -in 'localhost', '127.0.0.1', '[::1]'
+    foreach ($entry in @($planDoc.requests | Where-Object { & $wants $_ })) {
+        $name = "$($entry.id): $($entry.why)"
+        if ($entry.Contains('gated') -and $entry.gated -and $planLocal) { Skip plan $name 'a local Development run is open by design'; continue }
+        if ($entry.Contains('dev') -and $entry.dev -and -not $devOpen) { Skip plan $name 'needs the dev key'; continue }
+        try { Plan-Request $entry } catch { Check plan $name $false "did not run to the end: $($_.Exception.Message)" }
+    }
+    $sessions = @($planDoc.sessions | Where-Object { & $wants $_ }); $spoken = @($planDoc.calls | Where-Object { & $wants $_ })
+    if (($sessions -or $spoken) -and -not $devOpen) { Skip plan "$($sessions.Count) sessions and $($spoken.Count) calls" 'the dev routes did not open: no key given, wrong key, or the deployment runs on real services' }
+    else {
+        if ($sessions -or $spoken) {
+            $script:planLockedFresh = [bool](List (Dev GET '/dev/accounts') | Where-Object { $_.identifier -eq $script:planVars.locked -and $_.locked })
+            if (-not $script:planLockedFresh) { Note "$($script:planVars.locked) was already unlocked when the plan started, so the unlock check was left out. Restart the deployment for a clean run." }
+        }
+        foreach ($entry in $sessions) { try { Plan-Session $entry } catch { Check plan "$($entry.id): $($entry.why)" $false "did not run to the end: $($_.Exception.Message)" } }
+        if ($spoken -and -not ($IsWindows -and (Get-Command powershell.exe -ErrorAction SilentlyContinue))) { Skip plan "$($spoken.Count) calls" 'needs Windows speech synthesis' }
+        else {
+            foreach ($entry in $spoken) {
+                Write-Host "  call  $($entry.id)" -ForegroundColor DarkGray
+                try { Plan-Call $entry } catch { Check plan "$($entry.id): $($entry.why)" $false "did not run to the end: $($_.Exception.Message)" }
+            }
+        }
+    }
+    foreach ($line in @($planDoc.not_covered)) { Note "Not covered by the plan: $line" }
 }
 
 # The rate limit goes last: it shuts the form to this machine for a minute.
