@@ -282,7 +282,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__VoiceLiveEndpoint` | Azure AI Foundry resource endpoint. |
 | `Voice__VoiceLiveModel`, `Voice__VoiceLiveApiVersion`, `Voice__VoiceName` | Model (default `gpt-realtime`), API version (default `2026-07-15`), voice. |
 | `Voice__VoiceLiveApiKey` | Alternative to managed identity, for local runs. Secret. |
-| `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap. |
+| `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap (default 20; measured under Boundaries, "Calls at once"). |
 | `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the pause after which a partly keyed code is discarded (default 5). |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
@@ -385,6 +385,21 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   abandoned at `Recovery__ServiceTimeout`, whether or not the backend honours cancellation, and counts as
   no answer. A session row that cannot be read is skipped, so one damaged row does not stop the reconciler
   serving the rest.
+- **Calls at once.** An instance serves `Voice__MaxConcurrentCalls` phone calls (default 20) and declines the
+  next as busy. Measured on the hosted demo (one replica, 0.25 vCPU, 0.5 GiB) with synthesized callers on the
+  dev audio socket, sending 20 ms audio frames as ACS does. Each call lasted about a minute: account given,
+  code sent, cancelled. The delay is from the end of the caller's speech to the agent's first audio.
+
+  | Calls at once | Answered | Delay, median | 95th percentile | Worst | Gaps in the agent's speech | CPU, of 0.25 vCPU |
+  |---|---|---|---|---|---|---|
+  | 1 | 1 | 0.60 s | 1.77 s | 1.77 s | 0 | about 11% |
+  | 5 | 5 | 0.78 s | 2.27 s | 2.27 s | 0 | about 38% |
+  | 10 | 10 | 0.80 s | 2.91 s | 4.89 s | 0 | about 67% |
+  | 20 | 20 | 1.05 s | 2.91 s | 3.54 s | 0 | about 89% |
+
+  At 20 the instance is at its CPU ceiling, so 20 is the cap for an instance of this size; more calls need
+  more CPU or more instances. Memory peaked at 207 MB. The CPU figures are Azure's one-minute averages. The
+  dev socket does not count against the cap, so a call declined at the cap has not been observed.
 - **What is stored.** The session row holds the spoken account identifier, the issuer's recovery handle,
   state and timestamps. No code, token, password, caller number, audio or transcript is stored or logged.
   Log lines carry the session id and status words only.
@@ -397,7 +412,9 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
    contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
    that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.
 2. **The telephony path has met Azure on three calls.** Two ran the whole successful journey. Failure paths,
-   barge-in and keypad entry have not been tried on a real call; see the table at the top.
+   barge-in and keypad entry have not been tried on a real call; see the table at the top. Twenty calls at
+   once have been measured only on the dev audio socket, never on phone lines, and never two phone calls at
+   the same time.
 3. **A process restart drops a live call's audio.** The recovery session survives in the store; the
    reconciler hangs up the orphaned call after `Recovery__OrphanAfter`, follows any reset link to its result
    and writes the true ticket. The caller hears silence until then and must call back. Production would run
@@ -509,3 +526,4 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-12 | `scripts/assess.ps1 -Run json,plan` against the hosted demo on `d95a18f`, restarted clean first: the submission file and all 99 cases | 130 checks passed, 0 failed, 0 skipped: 31 on the file, 57 requests, 27 sessions, 15 spoken calls (synthesized caller, no telephone) |
 | 2026-12-12 | A real link left to expire on the hosted demo, by hand through `/dev` and the real form: the status asked every 30 seconds for ten minutes | `reset_pending` 18 times; a weak password 88 seconds before the deadline was refused by policy and the link stayed live; `link_expired` 3 seconds after the deadline, with the agent told the password was not changed; a good password on the link afterwards got the generic refusal; one ticket, `Expired`, no receipt |
 | 2026-12-12 | The same as the plan's slow case, `-Run plan -Case link-left-to-expire`, against the hosted demo; and a two-case plan without `-Slow` | the case passed (state `LinkExpired`, one `Expired` ticket); without `-Slow` it showed as skipped and the other case ran. Not by voice and not on a phone |
+| 2026-12-12 | 1, 5, 10 and 20 synthesized calls at once on the hosted demo's dev audio socket, on `17fae3b`: 20 ms audio frames, each call about a minute (account, code sent, cancel). The test program is kept outside the repository | All 36 calls were greeted, heard their own account, sent a code and cancelled, with one `Cancelled` ticket each. Median answer delay 0.60, 0.78, 0.80 and 1.05 s; worst 4.89 s; no gap in 23 minutes of agent speech; CPU about 11, 38, 67 and 89% of 0.25 vCPU; memory peak 207 MB; no restart; `/healthz` 95th percentile under 100 ms throughout. Not phone calls, and the cap itself was not reached |
