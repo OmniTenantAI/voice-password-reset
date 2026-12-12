@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http.Features;
@@ -17,11 +18,20 @@ namespace VoiceReset.Api.Web;
 ///   the voice path or a model. The voice side learns the result from the reset service's status.
 /// - The page never claims the reset is complete. Only the agent does, from the receipt.
 /// - Responses are never cached and never send a Referer, because the link token is in the URL.
+/// - A resubmission is the same request only when the submission id, the link and the password
+///   are all the same. The same id with another link or password is a new submission.
+/// - A body that is not a form this page could have sent is a 400, never an unhandled error.
+/// - A script may post the link and the password alone: the page's submission id and the
+///   second entry are aids to a person in a browser, not conditions of a reset.
 /// </summary>
 public static partial class ResetFormEndpoints
 {
     public const string RateLimitPolicy = "reset-form";
     private const int MaxBodyBytes = 8 * 1024;
+    private const int MaxTokenLength = 512;
+
+    // Per process, so a submission's fingerprint means nothing outside it.
+    private static readonly byte[] FingerprintKey = RandomNumberGenerator.GetBytes(32);
     private static readonly TimeSpan SubmitTimeout = TimeSpan.FromSeconds(10);
 
     public static void MapResetForm(this WebApplication app)
@@ -29,10 +39,10 @@ public static partial class ResetFormEndpoints
         // Validated at startup to be a plain identifier, so it is safe to write into the page's script.
         var linkParameter = app.Services.GetRequiredService<IOptions<EnterpriseOptions>>().Value.LinkTokenParameter;
 
-        app.MapGet("/reset", (HttpContext context) =>
+        app.MapMethods("/reset", ["GET", "HEAD"], (HttpContext context) =>
         {
             var token = context.Request.Query[linkParameter].ToString();
-            return Page(context, Form(token, notice: null), linkParameter);
+            return Page(context, Form(token.Length <= MaxTokenLength ? token : string.Empty, notice: null), linkParameter);
         });
 
         app.MapPost("/reset", async (HttpContext context, IResetService reset, CancellationToken ct) =>
@@ -47,15 +57,36 @@ public static partial class ResetFormEndpoints
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
 
-            var form = await context.Request.ReadFormAsync(ct);
+            IFormCollection form;
+            try
+            {
+                form = await context.Request.ReadFormAsync(ct);
+            }
+            catch (InvalidDataException)
+            {
+                return Results.BadRequest();
+            }
+            catch (BadHttpRequestException ex)
+            {
+                // A body over the limit, or one that stops part way: refused here, so it is not logged as a fault.
+                return Results.StatusCode(ex.StatusCode);
+            }
+
             var token = form["token"].ToString();
             var password = form["newPassword"].ToString();
             var confirmation = form["confirmPassword"].ToString();
             var submissionId = form["submissionId"].ToString();
 
-            if (token.Length is 0 or > 512 || !SubmissionIdPattern().IsMatch(submissionId))
+            if (token.Length is 0 or > MaxTokenLength)
             {
                 return Page(context, Message("This link is not valid or has expired.", "Return to your call and tell the agent."));
+            }
+
+            // A client that did not send the page's own id (a script, not a browser) is served as
+            // one submission of its own. Only the link decides whether a link is valid.
+            if (!SubmissionIdPattern().IsMatch(submissionId))
+            {
+                submissionId = Guid.NewGuid().ToString("N");
             }
 
             if (password.Length is 0 or > 256)
@@ -63,7 +94,8 @@ public static partial class ResetFormEndpoints
                 return Page(context, Form(token, "Enter a new password of at most 256 characters."));
             }
 
-            if (!string.Equals(password, confirmation, StringComparison.Ordinal))
+            // The second entry guards against a typo. A client that sends none has none to compare.
+            if (form.ContainsKey("confirmPassword") && !string.Equals(password, confirmation, StringComparison.Ordinal))
             {
                 return Page(context, Form(token, "The two entries do not match."));
             }
@@ -73,8 +105,8 @@ public static partial class ResetFormEndpoints
             timeout.CancelAfter(SubmitTimeout);
             try
             {
-                // The submission id makes a double click or a browser retry the same request.
-                result = await reset.CompleteAsync(token, password, "form:" + submissionId, timeout.Token);
+                // A double click or a browser retry is the same request; an edited form is not.
+                result = await reset.CompleteAsync(token, password, $"form:{submissionId}:{Fingerprint(token, password)}", timeout.Token);
             }
             catch (Exception) when (!ct.IsCancellationRequested)
             {
@@ -93,6 +125,9 @@ public static partial class ResetFormEndpoints
             };
         }).RequireRateLimiting(RateLimitPolicy);
     }
+
+    private static string Fingerprint(string token, string password) =>
+        Convert.ToHexString(HMACSHA256.HashData(FingerprintKey, Encoding.UTF8.GetBytes(token + "\0" + password)))[..16];
 
     private static IResult Page(HttpContext context, string body, string linkParameter = "token")
     {

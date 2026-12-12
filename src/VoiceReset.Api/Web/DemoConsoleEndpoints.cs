@@ -77,7 +77,21 @@ public static class DemoConsoleEndpoints
                 return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
             }
 
-            var form = await context.Request.ReadFormAsync(ct);
+            IFormCollection form;
+            try
+            {
+                form = await context.Request.ReadFormAsync(ct);
+            }
+            catch (InvalidDataException)
+            {
+                return Results.BadRequest();
+            }
+            catch (BadHttpRequestException ex)
+            {
+                // A body over the limit, or one that stops part way: refused here, so it is not logged as a fault.
+                return Results.StatusCode(ex.StatusCode);
+            }
+
             if (!access.KeyMatches(form["key"].ToString()))
             {
                 return Results.Redirect(UnlockPath + "?refused");

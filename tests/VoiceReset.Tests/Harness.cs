@@ -35,6 +35,15 @@ internal sealed partial class Harness : IDisposable
 
     public RecordingCallControl Calls { get; } = new();
 
+    /// <summary>Stand in for a service that misbehaves. Set, then call <see cref="Restart"/>.</summary>
+    public IIdentityIssuer? Issuer { get; set; }
+
+    public IResetService? ResetService { get; set; }
+
+    public ITicketService? TicketService { get; set; }
+
+    public string DatabasePath => _dbPath;
+
     public RecoveryOptions Recovery { get; } = new()
     {
         MinStartResponse = TimeSpan.Zero,
@@ -112,7 +121,7 @@ internal sealed partial class Harness : IDisposable
     {
         var store = new SqliteSessionStore(Options.Create(new StoreOptions { Path = _dbPath }));
         var orchestrator = new RecoveryOrchestrator(
-            store, Enterprise, Enterprise, Tickets, Calls, Options.Create(Recovery), Time, NullLogger<RecoveryOrchestrator>.Instance);
+            store, Issuer ?? Enterprise, ResetService ?? Enterprise, TicketService ?? Tickets, Calls, Options.Create(Recovery), Time, NullLogger<RecoveryOrchestrator>.Instance);
         return (orchestrator, store);
     }
 

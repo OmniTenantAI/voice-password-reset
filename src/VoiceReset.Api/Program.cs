@@ -70,7 +70,7 @@ if (!app.Environment.IsDevelopment())
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 app.UseRateLimiter();
 
-app.MapGet("/healthz", () => new
+app.MapMethods("/healthz", ["GET", "HEAD"], () => new
 {
     status = "ok",
     commit = BuildInfo.Commit,

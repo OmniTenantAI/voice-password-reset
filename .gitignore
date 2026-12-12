@@ -14,3 +14,6 @@ data/
 submission.json
 appsettings.*.local.json
 .env
+
+# Results pages written by scripts/assess.ps1: they name the deployment tested
+reports/

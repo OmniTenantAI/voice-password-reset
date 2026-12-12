@@ -56,9 +56,12 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
     public async Task<ToolOutcome> InvokeAsync(string sessionId, string name, JsonElement arguments, CancellationToken ct)
     {
         var outcome = await DispatchAsync(sessionId, name, arguments, ct);
-        trace?.Record(sessionId, Tools.Any(tool => tool.Name == name) ? name : "unknown", outcome.Status);
+        trace?.Record(sessionId, SafeName(name), outcome.Status);
         return outcome;
     }
+
+    /// <summary>The name if it is one of the tools, else "unknown": what a model or a caller put there is never kept or logged.</summary>
+    public static string SafeName(string name) => Tools.Any(tool => tool.Name == name) ? name : "unknown";
 
     private Task<ToolOutcome> DispatchAsync(string sessionId, string name, JsonElement arguments, CancellationToken ct) => name switch
     {

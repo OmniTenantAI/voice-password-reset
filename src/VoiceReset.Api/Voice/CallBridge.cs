@@ -93,6 +93,7 @@ public sealed class CallBridge(
     ILogger log)
 {
     private const int BytesPerSecond = 24000 * 2; // 24 kHz, 16-bit mono, both directions
+    private const int MaxFrameBytes = 1024 * 1024;
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
@@ -106,6 +107,7 @@ public sealed class CallBridge(
     private readonly HashSet<string> _handledCalls = [];
     private readonly StringBuilder _keypad = new();
     private DateTimeOffset _lastKeyAt;
+    private bool _keypadSubmitting;
 
     private WebSocket? _voice;
     private RecoveryState _state = RecoveryState.CollectingIdentifier;
@@ -221,14 +223,17 @@ public sealed class CallBridge(
         var buffer = new ArrayBufferWriter<byte>(4096);
         while (await ReceiveTextAsync(caller, buffer, ct))
         {
-            using var message = JsonDocument.Parse(buffer.WrittenMemory);
+            using var message = ParseObject(buffer.WrittenMemory);
+            if (message is null)
+            {
+                continue;
+            }
+
             var root = message.RootElement;
-            var kind = root.TryGetProperty("kind", out var k) ? k.GetString() : null;
+            var kind = Text(root, "kind");
 
             if (kind == "AudioData"
-                && root.TryGetProperty("audioData", out var audio)
-                && audio.TryGetProperty("data", out var data)
-                && data.GetString() is { Length: > 0 } base64
+                && Text(Child(root, "audioData"), "data") is { Length: > 0 } base64
                 && Base64.IsValid(base64))
             {
                 // Same format on both sides (PCM 24 kHz mono), so the payload passes through untouched.
@@ -236,10 +241,7 @@ public sealed class CallBridge(
                 Interlocked.Increment(ref _callerAudioMessages);
                 await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
             }
-            else if (kind == "DtmfData"
-                && root.TryGetProperty("dtmfData", out var dtmf)
-                && dtmf.TryGetProperty("data", out var tone)
-                && tone.GetString() is { Length: > 0 } key)
+            else if (kind == "DtmfData" && Text(Child(root, "dtmfData"), "data") is { Length: > 0 } key)
             {
                 OnKeypad(key);
             }
@@ -264,7 +266,8 @@ public sealed class CallBridge(
             _lastKeyAt = now;
             _lastCallerActivity = now;
             _silencePrompts = 0;
-            if (_state != RecoveryState.CodeSent || key == "*")
+            // One entry at a time: keys that arrive while an entry is being checked are not a second attempt.
+            if (_state != RecoveryState.CodeSent || key == "*" || _keypadSubmitting)
             {
                 _keypad.Clear();
                 return;
@@ -279,6 +282,7 @@ public sealed class CallBridge(
             {
                 complete = _keypad.ToString();
                 _keypad.Clear();
+                _keypadSubmitting = true;
             }
         }
 
@@ -286,10 +290,20 @@ public sealed class CallBridge(
         {
             _work.Writer.TryWrite(async ct =>
             {
-                var outcome = await orchestrator.SubmitCodeAsync(sessionId, complete, ct);
-                await AfterOutcomeAsync(outcome, ct);
-                await RequestResponseAsync(
-                    InstructedResponse(AgentPrompt.BackendUpdate("The caller entered the verification code on the keypad. " + outcome.Guidance)), ct);
+                try
+                {
+                    var outcome = await orchestrator.SubmitCodeAsync(sessionId, complete, ct);
+                    await AfterOutcomeAsync(outcome, ct);
+                    await RequestResponseAsync(
+                        InstructedResponse(AgentPrompt.BackendUpdate("The caller entered the verification code on the keypad. " + outcome.Guidance)), ct);
+                }
+                finally
+                {
+                    lock (_sync)
+                    {
+                        _keypadSubmitting = false;
+                    }
+                }
             });
         }
     }
@@ -301,11 +315,16 @@ public sealed class CallBridge(
         var buffer = new ArrayBufferWriter<byte>(64 * 1024);
         while (await ReceiveTextAsync(_voice!, buffer, ct))
         {
-            using var message = JsonDocument.Parse(buffer.WrittenMemory);
-            var root = message.RootElement;
-            switch (root.TryGetProperty("type", out var type) ? type.GetString() : null)
+            using var message = ParseObject(buffer.WrittenMemory);
+            if (message is null)
             {
-                case "response.audio.delta" when root.TryGetProperty("delta", out var delta) && delta.GetString() is { Length: > 0 } base64 && Base64.IsValid(base64):
+                continue;
+            }
+
+            var root = message.RootElement;
+            switch (Text(root, "type"))
+            {
+                case "response.audio.delta" when Text(root, "delta") is { Length: > 0 } base64 && Base64.IsValid(base64):
                     await SendCallerAsync($$"""{"Kind":"AudioData","AudioData":{"Data":"{{base64}}"},"StopAudio":null}""", ct);
                     lock (_sync)
                     {
@@ -356,18 +375,17 @@ public sealed class CallBridge(
                     break;
 
                 case "response.function_call_arguments.done":
-                    if (root.TryGetProperty("call_id", out var callId) && callId.GetString() is { } id)
+                    if (Text(root, "call_id") is { } id)
                     {
-                        var name = root.TryGetProperty("name", out var n) ? n.GetString() : null;
+                        var name = Text(root, "name");
                         lock (_sync)
                         {
                             name ??= _functionNames.GetValueOrDefault(id);
                         }
 
-                        var arguments = root.TryGetProperty("arguments", out var a) ? a.GetString() : null;
                         if (name is not null)
                         {
-                            QueueToolCall(id, name, arguments);
+                            QueueToolCall(id, name, Text(root, "arguments"));
                         }
                     }
 
@@ -375,12 +393,12 @@ public sealed class CallBridge(
 
                 case "response.output_item.done":
                     // Carries the function's name, id and arguments together; covers a missing name above.
-                    if (root.TryGetProperty("item", out var item)
-                        && item.TryGetProperty("type", out var itemType) && itemType.GetString() == "function_call"
-                        && item.TryGetProperty("call_id", out var itemCall) && itemCall.GetString() is { } itemCallId
-                        && item.TryGetProperty("name", out var itemName) && itemName.GetString() is { } functionName)
+                    var finished = Child(root, "item");
+                    if (Text(finished, "type") == "function_call"
+                        && Text(finished, "call_id") is { } itemCallId
+                        && Text(finished, "name") is { } functionName)
                     {
-                        QueueToolCall(itemCallId, functionName, item.TryGetProperty("arguments", out var itemArgs) ? itemArgs.GetString() : null);
+                        QueueToolCall(itemCallId, functionName, Text(finished, "arguments"));
                     }
 
                     break;
@@ -391,7 +409,7 @@ public sealed class CallBridge(
 
                 case "error":
                     // The service's message can echo request content, so only its code is logged.
-                    var code = root.TryGetProperty("error", out var error) && error.TryGetProperty("code", out var c) ? c.GetString() : null;
+                    var code = Text(Child(root, "error"), "code");
                     log.LogWarning("Session {SessionId}: voice service error {Code}", sessionId, code ?? "unknown");
                     await OnResponseFinishedAsync(retryUnconfirmed: true, ct);
                     break;
@@ -401,10 +419,10 @@ public sealed class CallBridge(
 
     private void RememberFunctionName(JsonElement root)
     {
-        if (root.TryGetProperty("item", out var item)
-            && item.TryGetProperty("type", out var type) && type.GetString() == "function_call"
-            && item.TryGetProperty("call_id", out var callId) && callId.GetString() is { } id
-            && item.TryGetProperty("name", out var name) && name.GetString() is { } functionName)
+        var item = Child(root, "item");
+        if (Text(item, "type") == "function_call"
+            && Text(item, "call_id") is { } id
+            && Text(item, "name") is { } functionName)
         {
             lock (_sync)
             {
@@ -447,11 +465,12 @@ public sealed class CallBridge(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            log.LogError("Session {SessionId}: tool {Tool} failed ({Error})", sessionId, name, ex.GetType().Name);
+            log.LogError("Session {SessionId}: tool {Tool} failed ({Error})", sessionId, ToolDispatcher.SafeName(name), ex.GetType().Name);
             outcome = ToolOutcome.ServiceUnavailable;
         }
 
-        log.LogInformation("Session {SessionId}: tool {Tool} -> {Status}", sessionId, name, outcome.Status);
+        // The name is the model's text until it is matched against the tool list.
+        log.LogInformation("Session {SessionId}: tool {Tool} -> {Status}", sessionId, ToolDispatcher.SafeName(name), outcome.Status);
         await AfterOutcomeAsync(outcome, ct);
 
         var output = JsonSerializer.Serialize(new { status = outcome.Status, guidance = outcome.Guidance });
@@ -742,7 +761,38 @@ public sealed class CallBridge(
         }
     }
 
-    /// <summary>Reads one whole text message. False when the peer closed.</summary>
+    /// <summary>The frame as a JSON object, or null: a frame of any other shape is dropped, and the call goes on.</summary>
+    private static JsonDocument? ParseObject(ReadOnlyMemory<byte> frame)
+    {
+        try
+        {
+            var document = JsonDocument.Parse(frame);
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                return document;
+            }
+
+            document.Dispose();
+        }
+        catch (JsonException)
+        {
+        }
+
+        return null;
+    }
+
+    /// <summary>The named member, or an undefined element when the parent is not an object or has no such member.</summary>
+    private static JsonElement Child(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;
+
+    /// <summary>The named member when it is a string, else null. Never throws on a member of another kind.</summary>
+    private static string? Text(JsonElement parent, string name) =>
+        Child(parent, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+
+    /// <summary>
+    /// Reads one whole text message. False when the peer closed, or sent a message larger than
+    /// any this protocol carries: that ends the call instead of holding the message in memory.
+    /// </summary>
     private static async Task<bool> ReceiveTextAsync(WebSocket socket, ArrayBufferWriter<byte> buffer, CancellationToken ct)
     {
         while (true)
@@ -758,6 +808,10 @@ public sealed class CallBridge(
                 }
 
                 buffer.Advance(result.Count);
+                if (buffer.WrittenCount > MaxFrameBytes)
+                {
+                    return false;
+                }
             }
             while (!result.EndOfMessage);
 

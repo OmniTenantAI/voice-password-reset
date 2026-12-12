@@ -325,12 +325,12 @@ public sealed class CallBridgeTests : IAsyncLifetime
         return JsonDocument.Parse(buffer.ToArray());
     }
 
-    private sealed class FixedConnector(WebSocket socket) : IVoiceConnector
+    internal sealed class FixedConnector(WebSocket socket) : IVoiceConnector
     {
         public Task<WebSocket> ConnectAsync(CancellationToken ct) => Task.FromResult(socket);
     }
 
-    private static class SocketPair
+    internal static class SocketPair
     {
         public static (WebSocket First, WebSocket Second) Create()
         {

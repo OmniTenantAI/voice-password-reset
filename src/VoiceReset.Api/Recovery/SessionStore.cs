@@ -101,7 +101,7 @@ public sealed class SqliteSessionStore : ISessionStore
         select.Parameters.AddWithValue("$key", callKey);
         using var reader = select.ExecuteReader();
         reader.Read();
-        return Task.FromResult(Materialize(reader));
+        return Task.FromResult(Materialize(reader) ?? throw new InvalidOperationException("The session row for this call cannot be read."));
     }
 
     public Task<RecoverySession?> GetAsync(string sessionId, CancellationToken ct)
@@ -144,7 +144,10 @@ public sealed class SqliteSessionStore : ISessionStore
         var sessions = new List<RecoverySession>();
         while (reader.Read())
         {
-            sessions.Add(Materialize(reader));
+            if (Materialize(reader) is { } session)
+            {
+                sessions.Add(session);
+            }
         }
 
         return Task.FromResult<IReadOnlyList<RecoverySession>>(sessions);
@@ -201,9 +204,24 @@ public sealed class SqliteSessionStore : ISessionStore
         command.ExecuteNonQuery();
     }
 
-    private static RecoverySession Materialize(SqliteDataReader reader)
+    /// <summary>Null for a row that cannot be read: one damaged row must not stop the others being served.</summary>
+    private static RecoverySession? Materialize(SqliteDataReader reader)
     {
-        var session = JsonSerializer.Deserialize<RecoverySession>(reader.GetString(0), Json)!;
+        RecoverySession? session;
+        try
+        {
+            session = JsonSerializer.Deserialize<RecoverySession>(reader.GetString(0), Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (session is null || string.IsNullOrEmpty(session.Id))
+        {
+            return null;
+        }
+
         session.Version = reader.GetInt64(1);
         return session;
     }

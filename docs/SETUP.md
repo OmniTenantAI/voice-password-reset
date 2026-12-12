@@ -82,7 +82,7 @@ parts, chosen with `-Run`:
 | Part | What it does | Needs |
 |---|---|---|
 | `json` | Every rule in the brief's field table, then the file's claims against reality: the commit and setup document exist, `/healthz` reports the commit, the reset page answers over HTTPS with its security headers. | The GitHub CLI for the repository checks |
-| `probe` | Requests no credential is needed for: junk, oversized and script-carrying input to the form, the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit. | Nothing |
+| `probe` | Requests no credential is needed for: junk, oversized and script-carrying input to the form, what a script sends in place of a browser (a bare POST, `HEAD`, a form with 1,500 fields, a broken multipart body), the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit. | Nothing |
 | `journey` | The recovery's failure paths through `/dev`: replayed and cross-call links, cancel then the link, wrong and repeated codes, password policy, malformed tool arguments, eight calls at once, dropped calls. | The dev key; stand-in services |
 | `calls` | Scripted callers that speak to the agent over the dev audio socket with Windows speech synthesis, judged by the tool calls the agent made, the final state and the ticket. | The dev key; Windows; the voice service |
 
@@ -96,6 +96,12 @@ It does not dial the phone number, and it judges the agent by what the backend r
 spoken. `journey` and `calls` change the stand-in world (passwords, the locked account, tickets), and
 `probe` ends by tripping the form's rate limit for a minute. The key is read from the file and sent only to
 the host under test.
+
+Each run also writes a results page, `reports/assess-<timestamp>.html`: the verdict, the host and commit
+tested, and every check with its detail. `-ReportDir` puts it elsewhere and `-NoReport` skips it. The page
+never holds the dev key and shows only the last four digits of the phone number. A run that stops part way
+still writes a page, marked as stopped early. `reports/` is kept out of git because a page names the
+deployment it tested.
 
 ### Container
 
@@ -318,11 +324,25 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   stop the recovery at the issuer and then ask the reset backend what happened. A reset that already completed
   is recorded as the reset, with its receipt. If the backend cannot say, a cancellation stays open as
   unconfirmed and an escalation's ticket carries `_reset_unconfirmed`. A link request whose answer was lost
-  counts as a link that may be out.
+  counts as a link that may be out. The same order applies at this service's own link deadline, which is
+  not the issuer's: the link is stopped at the issuer and the status read again, so a reset that landed just
+  before the stop is recorded as the reset. The session is closed as expired only when the issuer confirmed
+  the stop or itself reports the link expired. Otherwise it stays open, and after
+  `Recovery__UnconfirmedAfter` it closes as unconfirmed.
 - **Truth.** "Reset confirmed" is reached only from the reset backend's status with a receipt (and the unlock,
   where one is owed). A status call that does not answer is "unknown", never success or failure. A terminal
   state is stored before its ticket is written, and the ticket's idempotency key is the session id, so there
-  is exactly one ticket per session and it matches the state.
+  is exactly one ticket per session and it matches the state. A blank receipt, recovery handle or ticket
+  reference is treated as none at all.
+- **What another system says is not passed to the model as text.** A ticket reference is quoted to the agent
+  only when it is a short plain token (letters, digits and `. _ # -`, at most 40 characters); anything else
+  is recorded and never quoted. A tool name that is not one of the eight is logged and traced as `unknown`.
+- **The form serves a script as well as a browser.** A POST of the link token and the password alone is a
+  submission: the page's submission id and the second entry are aids for a person, not conditions of a
+  reset. A repeat is the same request only when the id, the link and the password all match, so a corrected
+  password is a new submission and a spent id vouches for nothing. A body that is not a form (over 8 KB,
+  more than 1,024 fields, broken multipart, bytes that are not text) is answered 400 or 413 and is not
+  logged as a fault. `HEAD` is answered on `/reset` and `/healthz`.
 - **Unknown accounts.** An account the issuer will not start a recovery for gets the same words, the same
   response-time floor and the same failure path as a real one, including across calls: a newer challenge for
   the same identifier ends the older call's attempt, as the stand-in issuer does for a real account. That
@@ -330,8 +350,15 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   rule when the contract arrives.
 - **Limits a caller cannot talk past.** A call ends at `Voice__MaxCallSeconds` whatever is said or keyed.
   Keys left from an abandoned keypad entry are discarded after `Voice__KeypadIdleSeconds` and after every
-  step, so a fragment is never joined to the next entry. Audio frames are passed on only if they are base64.
-  The incoming-call webhook reads at most 64 KB and answers 400 to anything that is not a list of events.
+  step, so a fragment is never joined to the next entry. Keys that arrive while an entry is being checked
+  are not a second attempt. Audio frames are passed on only if they are base64. A frame of any other shape,
+  from the caller's side or the model's, is dropped and the call goes on; a single message over 1 MB ends
+  the call. The incoming-call webhook reads at most 64 KB and answers 400 to anything that is not a list of
+  events.
+- **A backend cannot hold a call.** Every call to the issuer, the reset backend and the ticket service is
+  abandoned at `Recovery__ServiceTimeout`, whether or not the backend honours cancellation, and counts as
+  no answer. A session row that cannot be read is skipped, so one damaged row does not stop the reconciler
+  serving the rest.
 - **What is stored.** The session row holds the spoken account identifier, the issuer's recovery handle,
   state and timestamps. No code, token, password, caller number, audio or transcript is stored or logged.
   Log lines carry the session id and status words only.
@@ -380,7 +407,13 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 15. **A start whose answer was lost is ticketed but not cancelled.** If the issuer never answers a start
     request and the caller hangs up, the session is ticketed as abandoned, but this service holds no handle to
     cancel a code the issuer may have sent. The code expires on its own.
-16. **ACS platform notice.** Microsoft's documentation (read 2026-12-10) announces the retirement of ACS as a
+16. **A restart between a form submission and its retry makes the retry a new submission.** The form tells a
+    repeat from a new submission with a key that lives in the process. After a restart the retry is sent
+    again, and the page shows what the reset backend says to a second use of the link. The agent's
+    confirmation comes from the reset backend's status and is not affected.
+17. **An unreadable session row is skipped, not repaired or reported.** It stays in the store as open and is
+    never closed or ticketed. Nothing in this service writes such a row; the case is a damaged store.
+18. **ACS platform notice.** Microsoft's documentation (read 2026-12-10) announces the retirement of ACS as a
     standalone telephony offering on 2028-09-30, with Call Automation continuing for Teams-aligned scenarios
     and limits on new phone-number acquisition. Not verified beyond that reading; it matters for any plan to
     take this design further, not for the exercise.
@@ -435,3 +468,9 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-11 | `scripts/assess.ps1 -Run calls` against that local run and the demo's voice service: nine scripted callers with a synthesized voice over the dev audio socket (no telephone) | whole journey with the locked account, half a code, unknown account with two wrong codes, asking for a person, no browser, a claim of authority, a spoken password, cancel, a dropped line: 16 checks passed. The two-wrong-codes call failed once because the scripted caller said the second code only once; it passed once the caller repeated it when asked. **None of this was a phone call, and the fixed build is not deployed.** |
 | 2026-12-11 | That build deployed to the hosted demo; `scripts/assess.ps1 -Run json,probe,journey` against it with the dev key | `/healthz` reported the pinned commit; 85 checks passed, 0 failed |
 | 2026-12-11 | `scripts/assess.ps1 -Run calls` against the hosted demo: the same nine scripted callers, synthesized voice, no telephone | 14 of 15 checks passed. The one failure was the tool's own check: on the no-browser call the agent escalated and sent no link, and recorded the reason as `caller_needs_help` where the check accepted only `browser_inaccessible`. Both are true of that caller; the check now accepts either and prints the reason. The demo was restarted afterwards to clear the test data. **No phone call has been placed on this build.** |
+| 2026-12-11 | Break-it tests written against commit `428613c` before any fix: 179 cases against the recovery core, the HTTP host and the call bridge | 41 failed. 10 were the tests' own mistakes (the test host rejects a null byte in a path before the app sees it; a wrong field name) and were corrected. 31 were real, from twelve weaknesses: a link closed as expired at this service's deadline without the issuer confirming it, including when the reset landed during the stop; a blank receipt, recovery handle or ticket reference accepted as real; a ticket reference passed into the agent's guidance as text; a backend that ignored cancellation held the call; one unreadable session row stopped the reconciler; a form with over 1,024 fields, a broken multipart body or a null byte was an unhandled error; a 5,000-character token was written into the page; a spent submission id replayed its old answer for a different password or link; a frame that was not a JSON object ended the call, from either socket; a 3 MB frame was held in memory; a tool name the model invented was logged as sent; twelve keys pressed at once were two attempts |
+| 2026-12-11 | A second batch, for a script using the reset page in place of a browser | 8 of 13 cases failed first: a POST without the page's submission id, or with one the page did not issue, was told a good link was invalid; `HEAD` on `/reset` and `/healthz` was 405 |
+| 2026-12-11 | `dotnet test` after the fixes | 422 passed, 0 failed. The 192 break-it cases then passed five runs in a row; before the session-conflict retries were made more patient, the case with several processes working one session had failed once in three runs |
+| 2026-12-11 | `scripts/assess.ps1 -Run probe,journey` against a local run of this build outside Development, with a throwaway key | 48 passed, 0 failed, 1 skipped (the tool skips the dev-route refusals on localhost) |
+| 2026-12-11 | Raw requests to that local run, for what the in-memory test host cannot show | a null byte in a path 400; an encoded slash 404; dot segments 401; a 300 KB form body 413 on `/reset` and `/demo/unlock`. The first run logged that body as an unhandled exception; after the change the log held no fault |
+| 2026-12-11 | The tool's results page: `-Run json,probe` against the hosted demo (on `428613c`), a run stopped by a missing file, and `-NoReport` | a page with all 53 rows, no key and only the last four digits of the number; a page marked stopped early; no page |

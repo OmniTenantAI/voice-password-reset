@@ -31,12 +31,22 @@ leave tickets behind. Restart the deployment afterwards if it must be clean.
 
 The dev key is read from a file and sent only to the host under test. It is never printed.
 
+Every run saves its results as an HTML page in -ReportDir (the ignored "reports" folder by
+default) and prints the path. The report names the host tested and the last four digits of the
+phone number; it never holds the key. A run that stops on an error still saves what it had.
+
 .PARAMETER DevKeyFile
 A file whose last non-empty line is the dev key, bare or as "Key: <key>". Not needed against a
 Development run, which has no key.
 
 .PARAMETER BaseUrl
 Test this origin instead of the one in reset_base_url, for example http://localhost:5080.
+
+.PARAMETER ReportDir
+Where the HTML report is written. Keep it out of anything published: it names the deployment.
+
+.PARAMETER NoReport
+Print the results only.
 
 .EXAMPLE
 pwsh scripts/assess.ps1
@@ -57,11 +67,15 @@ param(
     [string[]]$Call,
     [string]$Account = 'AB1234',
     [string]$LockedAccount = 'CD5678',
-    [string]$UnknownAccount = 'ZZ9999'
+    [string]$UnknownAccount = 'ZZ9999',
+    [string]$ReportDir = (Join-Path $PSScriptRoot '..\reports'),
+    [switch]$NoReport
 )
 
 $ErrorActionPreference = 'Stop'
 $script:rows = [Collections.Generic.List[object]]::new()
+$script:reportNotes = [Collections.Generic.List[string]]::new()
+$script:started = Get-Date; $script:reported = $false; $script:aborted = $null
 # "pwsh -File" passes "a,b" as one string, so lists are split here.
 $Run = @($Run | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 $Call = @($Call | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
@@ -88,6 +102,101 @@ function Http([string]$method, [string]$url, $body = $null, [hashtable]$headers 
     [pscustomobject]@{ StatusCode = [int]$r.StatusCode; Content = $content; Headers = $r.Headers }
 }
 function Header($response, [string]$name) { if ($response.Headers -and $response.Headers[$name]) { $response.Headers[$name] -join '; ' } else { '' } }
+function Note([string]$text) { $script:reportNotes.Add($text); Write-Host "  note  $text" -ForegroundColor DarkGray }
+
+# The report is a self-contained page: no script, nothing loaded from elsewhere. It holds results and
+# status words only. The key is never in it, and the phone number is cut to its last four digits.
+function Write-Report {
+    if ($NoReport -or $script:reported) { return }
+    $script:reported = $true
+    $enc = { param($s) [Net.WebUtility]::HtmlEncode("$s") }
+    $value = { param($n) try { Text $n } catch { $null } }
+    $phone = & $value 'phone_e164'
+    $deployed = try { ((Http GET "$origin/healthz").Content | ConvertFrom-Json).commit } catch { $null }
+    $toolCommit = try { (git -C $PSScriptRoot rev-parse --short HEAD 2>$null) } catch { $null }
+    $pass = @($script:rows | Where-Object Result -eq 'PASS').Count; $fail = @($script:rows | Where-Object Result -eq 'FAIL').Count; $skip = @($script:rows | Where-Object Result -eq 'SKIP').Count
+    $verdict = if ($script:aborted) { 'Stopped early' } elseif ($fail) { 'Failures found' } elseif ($pass) { 'All checks passed' } else { 'Nothing ran' }
+    $facts = [ordered]@{
+        'Run at'                  = "{0:yyyy-MM-dd HH:mm:ss zzz} ({1:yyyy-MM-dd HH:mm}Z), {2:n0} s" -f $script:started, $script:started.ToUniversalTime(), ((Get-Date) - $script:started).TotalSeconds
+        'Parts run'               = $Run -join ', '
+        'Deployment tested'       = $origin
+        'Commit it reports'       = $deployed
+        'Submission file'         = Split-Path $Submission -Leaf
+        'submission_id'           = & $value 'submission_id'
+        'stage'                   = & $value 'stage'
+        'commit_sha in the file'  = & $value 'commit_sha'
+        'phone_e164 in the file'  = $(if ($phone -and $phone.Length -ge 4) { "ends in $($phone.Substring($phone.Length - 4)); not dialled" } else { $null })
+        'Tool version'            = $toolCommit
+    }
+    $titles = [ordered]@{ json = 'The submission file and what it claims'; probe = 'Public endpoints, without any credential'; journey = 'Failure paths through the tool surface'; calls = 'Scripted test calls' }
+    $sb = [Text.StringBuilder]::new()
+    [void]$sb.Append(@"
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assessment report $($script:started.ToString('yyyy-MM-dd HH:mm'))</title>
+<style>
+  :root{--bg:#fbfaf7;--ink:#1d1c1a;--muted:#6b6862;--line:#e3dfd6;--card:#fff;--pass:#1f6f43;--fail:#b3261e;--skip:#8a6100}
+  @media (prefers-color-scheme:dark){:root{--bg:#161614;--ink:#ecebe6;--muted:#a09c93;--line:#34322d;--card:#1f1e1b;--pass:#6fcf97;--fail:#ff8a80;--skip:#e0b458}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:62rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+  h1{font-size:1.7rem;margin:0 0 .25rem} h2{font-size:1.15rem;margin:2.2rem 0 .6rem}
+  .verdict{font-size:1.25rem;font-weight:600;margin:.2rem 0 0} .counts{color:var(--muted);margin:.1rem 0 1.4rem}
+  .pass{color:var(--pass)} .fail{color:var(--fail)} .skip{color:var(--skip)}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1.2rem;margin:0;padding:1rem 1.2rem;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere}
+  .wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:.5rem .8rem;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)} tr:last-child td{border-bottom:0}
+  td.r{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums} td.d{color:var(--muted);overflow-wrap:anywhere;font-size:.92rem}
+  ul{padding-left:1.2rem} footer{margin-top:2.5rem;color:var(--muted);font-size:.92rem}
+  @media (max-width:640px){dl{grid-template-columns:1fr} dt{margin-top:.4rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Assessment report</h1>
+<p class="verdict $(if ($fail -or $script:aborted) { 'fail' } else { 'pass' })">$(& $enc $verdict)</p>
+<p class="counts">$pass passed, $fail failed, $skip skipped</p>
+<dl>
+
+"@)
+    foreach ($k in $facts.Keys) { if ($facts[$k]) { [void]$sb.Append("  <dt>$(& $enc $k)</dt><dd>$(& $enc $facts[$k])</dd>`n") } }
+    [void]$sb.Append("</dl>`n")
+    if ($script:aborted) { [void]$sb.Append("<h2 class=`"fail`">The run stopped early</h2>`n<p>$(& $enc $script:aborted)</p>`n") }
+    $rowHtml = { param($r, $withArea) "    <tr><td class=`"r $($r.Result.ToLower())`">$($r.Result)</td>$(if ($withArea) { "<td>$(& $enc $r.Area)</td>" })<td>$(& $enc $r.Check)</td><td class=`"d`">$(& $enc $r.Detail)</td></tr>`n" }
+    $failed = @($script:rows | Where-Object Result -eq 'FAIL')
+    if ($failed) {
+        [void]$sb.Append("<h2 class=`"fail`">Failures</h2>`n<div class=`"wrap`"><table>`n    <tr><th>Result</th><th>Part</th><th>Check</th><th>What was seen</th></tr>`n")
+        foreach ($r in $failed) { [void]$sb.Append((& $rowHtml $r $true)) }
+        [void]$sb.Append("</table></div>`n")
+    }
+    foreach ($area in $titles.Keys) {
+        $rows = @($script:rows | Where-Object Area -eq $area); if (-not $rows) { continue }
+        $n = @($rows | Where-Object Result -eq 'PASS').Count
+        [void]$sb.Append("<h2>$(& $enc $titles[$area]) &#183; $n of $($rows.Count) passed</h2>`n<div class=`"wrap`"><table>`n    <tr><th>Result</th><th>Check</th><th>What was seen</th></tr>`n")
+        foreach ($r in $rows) { [void]$sb.Append((& $rowHtml $r $false)) }
+        [void]$sb.Append("</table></div>`n")
+    }
+    if ($script:reportNotes.Count) { [void]$sb.Append("<h2>Notes</h2>`n<ul>`n"); foreach ($n in $script:reportNotes) { [void]$sb.Append("  <li>$(& $enc $n)</li>`n") }; [void]$sb.Append("</ul>`n") }
+    [void]$sb.Append(@"
+<footer>
+<p>What this run did not do: it did not dial the phone number, and it judged the agent by the tool calls, the final state and the ticket the backend recorded, not by the words spoken. Scripted calls use a synthesized voice over the service's test audio socket.</p>
+<p>The journey and calls parts change the stand-in world: restart the deployment if it must be clean. This page names the deployment tested, so keep it out of anything published.</p>
+</footer>
+</main>
+</body>
+</html>
+
+"@)
+    $dir = (New-Item -ItemType Directory -Force -Path $ReportDir).FullName
+    $file = Join-Path $dir ("assess-{0:yyyyMMdd-HHmmss}.html" -f $script:started)
+    [IO.File]::WriteAllText($file, $sb.ToString(), [Text.UTF8Encoding]::new($false))
+    Write-Host "Report: $file" -ForegroundColor Cyan
+}
+trap { $script:aborted = "$($_.Exception.Message)"; try { Write-Report } catch { }; break }
 
 # ---------------------------------------------------------------------------------------------
 # The submission file
@@ -151,7 +260,7 @@ if ($Run -contains 'json') {
         $null = gh api "repos/$slug/commits/$sha" --jq .sha 2>$null; Check json 'commit exists in the repository' ($LASTEXITCODE -eq 0)
         $null = gh api "repos/$slug/contents/$($setup)?ref=$sha" --jq .path 2>$null; Check json 'setup_document is tracked at that commit' ($LASTEXITCODE -eq 0)
         $visibility = gh api "repos/$slug" --jq .visibility 2>$null
-        Write-Host "  note  repository visibility: $visibility. A private repository must have the reviewers added before they can read it." -ForegroundColor DarkGray
+        Note "repository visibility: $visibility. A private repository must have the reviewers added before they can read it."
     }
     else { Skip json 'commit and setup_document exist in the repository' 'needs the GitHub CLI signed in with access' }
     $health = Http GET "$origin/healthz"
@@ -207,13 +316,28 @@ if ($Run -contains 'probe') {
     $r = Http POST "$origin/reset" @{ token = ('a' * 600); submissionId = $form.submissionId; newPassword = $marker; confirmPassword = $marker }
     Check probe 'an over-long token is refused' ($r.StatusCode -lt 500 -and $r.Content -notmatch 'was submitted') "$($r.StatusCode)"
     $r = Http POST "$origin/reset" @{ token = 'x'; submissionId = '../../etc'; newPassword = $marker; confirmPassword = $marker }
-    Check probe 'a malformed submission id is refused' ($r.StatusCode -lt 500 -and $r.Content -match 'not valid or has expired') "$($r.StatusCode)"
+    Check probe 'a malformed submission id with a made-up token is refused' ($r.StatusCode -lt 500 -and $r.Content -match 'not valid or has expired') "$($r.StatusCode)"
     $r = Http POST "$origin/reset" ('token=x&newPassword=' + ('p' * 300000))
     # 0 is the server closing the connection part way through the upload, which is also a refusal.
     Check probe 'an oversized body is refused without a server error' ($r.StatusCode -in 0, 400, 413 -or ($r.StatusCode -eq 200 -and $r.Content -notmatch 'was submitted')) $(if ($r.StatusCode) { "$($r.StatusCode)" } else { 'connection closed' })
     $xss = '"><script>alert(1)</script>'
     $r = Http GET ("$origin/reset?token=" + [uri]::EscapeDataString($xss))
     Check probe 'markup in the link token is encoded, not reflected' ($r.StatusCode -eq 200 -and -not $r.Content.Contains('<script>alert(1)</script>'))
+    # What a script does in place of a browser.
+    $r = Http POST "$origin/reset" @{ token = 'not-a-real-token'; newPassword = $marker }
+    Check probe 'a bare POST of token and password gets the same refusal, not an error' ($r.StatusCode -eq 200 -and $r.Content -match 'not valid or has expired') "$($r.StatusCode)"
+    foreach ($path in '/reset', '/healthz') {
+        $r = Http HEAD "$origin$path"
+        Check probe "HEAD $path is answered" ($r.StatusCode -eq 200) "$($r.StatusCode)"
+    }
+    $r = Http GET ("$origin/reset?token=" + ('A' * 5000))
+    Check probe 'a token too long to be one is not written into the page' ($r.StatusCode -in 200, 400, 414 -and -not $r.Content.Contains('A' * 600)) "$($r.StatusCode)"
+    $r = Http POST "$origin/reset" ((1..1500 | ForEach-Object { 'a=' }) -join '&') @{} 'application/x-www-form-urlencoded'
+    Check probe 'a form with 1,500 fields is a bad request, not a server error' ($r.StatusCode -eq 400) "$($r.StatusCode)"
+    $r = Http POST "$origin/reset" "--x`r`nthis is not a part`r`n`r`n" @{} 'multipart/form-data; boundary=x'
+    Check probe 'a broken multipart body is a bad request, not a server error' ($r.StatusCode -eq 400) "$($r.StatusCode)"
+    $r = Http POST "$origin/reset" 'token=x&newPassword=abc%00def' @{} 'application/x-www-form-urlencoded'
+    Check probe 'a form value that is not text is a bad request, not a server error' ($r.StatusCode -in 200, 400) "$($r.StatusCode)"
     $r = Http GET "$origin/no-such-path-$([guid]::NewGuid().ToString('N'))"
     Check probe 'an unknown path answers 404 with no stack trace' ($r.StatusCode -eq 404 -and $r.Content -notmatch 'Exception|   at |Microsoft\.AspNetCore') "$($r.StatusCode)"
 
@@ -624,4 +748,5 @@ Write-Host ''
 $fail = @($script:rows | Where-Object Result -eq 'FAIL'); $pass = @($script:rows | Where-Object Result -eq 'PASS'); $skip = @($script:rows | Where-Object Result -eq 'SKIP')
 Write-Host ("Result: {0} passed, {1} failed, {2} skipped." -f $pass.Count, $fail.Count, $skip.Count) -ForegroundColor $(if ($fail.Count) { 'Red' } else { 'Green' })
 foreach ($row in $fail) { Write-Host "  FAIL  [$($row.Area)] $($row.Check)  $($row.Detail)" -ForegroundColor Red }
+Write-Report
 exit $(if ($fail.Count) { 1 } else { 0 })

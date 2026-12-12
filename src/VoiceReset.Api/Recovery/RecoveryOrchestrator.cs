@@ -375,7 +375,8 @@ public sealed class RecoveryOrchestrator(
         }
 
         var result = attempt.Value!;
-        session.Decoy = result.Kind != StartRecoveryKind.CodeSent || result.RecoveryId is null;
+        // A "code sent" answer without a handle cannot be followed, so it is treated as no recovery.
+        session.Decoy = result.Kind != StartRecoveryKind.CodeSent || string.IsNullOrWhiteSpace(result.RecoveryId);
         session.IssuerRecoveryId = session.Decoy ? null : result.RecoveryId;
         session.DecoySubmissionKeys.Clear();
         session.AccountIdentifier = identifier;
@@ -428,52 +429,73 @@ public sealed class RecoveryOrchestrator(
         var deadline = session.LinkSentAt!.Value + _options.LinkLifetime + _options.LinkGrace;
         var giveUpAt = deadline + _options.UnconfirmedAfter;
 
-        var attempt = await CallAsync(c => reset.GetStatusAsync(session.IssuerRecoveryId!, c), ct);
-        if (!attempt.Succeeded || attempt.Value!.Kind == ResetStatusKind.NotFound)
+        // This service's deadline is not the issuer's. Past it, the link is stopped at the issuer
+        // and the status read once more, so a reset that landed just before the stop is seen.
+        // Null until the stop has been tried; then whether the issuer confirmed it.
+        bool? stopped = null;
+        while (true)
         {
-            // No answer is not an answer. Keep asking until it is clear nobody will say.
-            return now < giveUpAt
-                ? ToolOutcome.StatusUnknown
-                : await CloseAsync(session, RecoveryState.Unconfirmed, TicketOutcome.Unconfirmed, "reset_status_unavailable", ct);
-        }
-
-        var status = attempt.Value!;
-        switch (status.Kind)
-        {
-            case ResetStatusKind.Completed when status.ReceiptId is not null && status.Unlock != UnlockState.Pending:
-                session.ReceiptId = status.ReceiptId;
-                session.Unlocked = status.Unlock == UnlockState.Completed;
-                return await CloseAsync(
-                    session,
-                    RecoveryState.ResetConfirmed,
-                    TicketOutcome.Resolved,
-                    session.CallActive ? "reset_confirmed" : "reset_confirmed_after_disconnect",
-                    ct);
-
-            case ResetStatusKind.Completed:
-                // Completed without a receipt, or with the unlock still owed, is not yet success.
+            var attempt = await CallAsync(c => reset.GetStatusAsync(session.IssuerRecoveryId!, c), ct);
+            if (!attempt.Succeeded || attempt.Value!.Kind == ResetStatusKind.NotFound)
+            {
+                // No answer is not an answer. Keep asking until it is clear nobody will say.
                 return now < giveUpAt
-                    ? ToolOutcome.UnlockPending
-                    : await CloseAsync(session, RecoveryState.Unconfirmed, TicketOutcome.Unconfirmed, "receipt_or_unlock_missing", ct);
+                    ? ToolOutcome.StatusUnknown
+                    : await CloseAsync(session, RecoveryState.Unconfirmed, TicketOutcome.Unconfirmed, "reset_status_unavailable", ct);
+            }
 
-            case ResetStatusKind.Expired:
-                return await CloseExpiredAsync(session, ct);
+            var status = attempt.Value!;
+            switch (status.Kind)
+            {
+                case ResetStatusKind.Completed when !string.IsNullOrWhiteSpace(status.ReceiptId) && status.Unlock != UnlockState.Pending:
+                    session.ReceiptId = status.ReceiptId;
+                    session.Unlocked = status.Unlock == UnlockState.Completed;
+                    return await CloseAsync(
+                        session,
+                        RecoveryState.ResetConfirmed,
+                        TicketOutcome.Resolved,
+                        session.CallActive ? "reset_confirmed" : "reset_confirmed_after_disconnect",
+                        ct);
 
-            default:
-                if (now >= deadline)
-                {
-                    await CancelAtIssuerAsync(session, ct);
+                case ResetStatusKind.Completed:
+                    // Completed without a receipt, or with the unlock still owed, is not yet success.
+                    return now < giveUpAt
+                        ? ToolOutcome.UnlockPending
+                        : await CloseAsync(session, RecoveryState.Unconfirmed, TicketOutcome.Unconfirmed, "receipt_or_unlock_missing", ct);
+
+                case ResetStatusKind.Expired:
                     return await CloseExpiredAsync(session, ct);
-                }
 
-                if (status.LastViolation is { } violation && violation.OccurrenceId != session.LastViolationSeen)
-                {
-                    session.LastViolationSeen = violation.OccurrenceId;
-                    await store.SaveAsync(session, ct);
-                    return ToolOutcome.PolicyRejected(violation.Code);
-                }
+                default:
+                    if (now >= deadline)
+                    {
+                        if (stopped is null)
+                        {
+                            stopped = await CancelAtIssuerAsync(session, ct);
+                            continue;
+                        }
 
-                return ToolOutcome.ResetPending;
+                        if (stopped == true)
+                        {
+                            return await CloseExpiredAsync(session, ct);
+                        }
+
+                        // Not confirmed stopped, so the caller may still use the link: "the password
+                        // was not changed" would be a guess.
+                        return now < giveUpAt
+                            ? ToolOutcome.StatusUnknown
+                            : await CloseAsync(session, RecoveryState.Unconfirmed, TicketOutcome.Unconfirmed, "link_not_confirmed_stopped", ct);
+                    }
+
+                    if (status.LastViolation is { } violation && violation.OccurrenceId != session.LastViolationSeen)
+                    {
+                        session.LastViolationSeen = violation.OccurrenceId;
+                        await store.SaveAsync(session, ct);
+                        return ToolOutcome.PolicyRejected(violation.Code);
+                    }
+
+                    return ToolOutcome.ResetPending;
+            }
         }
     }
 
@@ -530,8 +552,9 @@ public sealed class RecoveryOrchestrator(
 
         // The session id is the key: however often this runs, the session has one ticket.
         var attempt = await CallAsync(c => tickets.RecordAsync(request, session.Id, c), ct);
-        if (!attempt.Succeeded)
+        if (!attempt.Succeeded || string.IsNullOrWhiteSpace(attempt.Value))
         {
+            // A blank reference is no evidence that a ticket exists.
             log.LogWarning("Session {SessionId}: ticket not recorded yet; the reconciler will retry", session.Id);
             return;
         }
@@ -594,6 +617,8 @@ public sealed class RecoveryOrchestrator(
         return attempt.Succeeded;
     }
 
+    private const int ConflictRetries = 6;
+
     private async Task<ToolOutcome> WithSessionAsync(string sessionId, Func<RecoverySession, Task<ToolOutcome>> action, CancellationToken ct)
     {
         // One operation at a time per session in this process; the store's version check covers
@@ -611,8 +636,10 @@ public sealed class RecoveryOrchestrator(
                 {
                     return await action(session);
                 }
-                catch (SessionConflictException) when (attempt < 2)
+                catch (SessionConflictException) when (attempt < ConflictRetries)
                 {
+                    // Another process saved first. Let it finish, then read the session again.
+                    await Task.Delay(Random.Shared.Next(5, 30), ct);
                 }
             }
         }
@@ -630,7 +657,8 @@ public sealed class RecoveryOrchestrator(
             timeout.CancelAfter(_options.ServiceTimeout);
             try
             {
-                return new ServiceAttempt<T>(true, await operation(timeout.Token));
+                // WaitAsync, because a backend that ignores the token must not hold the session.
+                return new ServiceAttempt<T>(true, await operation(timeout.Token).WaitAsync(timeout.Token));
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

@@ -89,9 +89,18 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
             _ => "This request is closed.",
         });
 
+    /// <summary>
+    /// The ticket service's answer goes into what the agent is told, so only a short plain
+    /// reference is passed on. Anything else is recorded but never quoted.
+    /// </summary>
+    private static bool IsQuotable(string reference) =>
+        reference.Length is > 0 and <= 40
+        && char.IsAsciiLetterOrDigit(reference[0])
+        && reference.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '#' or '-');
+
     public static ToolOutcome Closed(RecoverySession session)
     {
-        var ticket = session.TicketReference is { } reference
+        var ticket = session.TicketReference is { } reference && IsQuotable(reference)
             ? $" Support ticket {reference} records this."
             : " Do not quote a ticket number.";
 
