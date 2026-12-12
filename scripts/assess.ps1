@@ -26,7 +26,8 @@ Four parts, chosen with -Run:
   plan     Not part of "all". Runs an attack plan read from a JSON file (-Plan, by default
            attack-plan.json beside this script): raw requests, sequences on the tool surface and
            spoken calls, each with what must hold afterwards. One result row per case. Sessions
-           and calls need the dev key; -Case runs only the cases named.
+           and calls need the dev key; -Case runs only the cases named. A case marked slow in the
+           plan runs only with -Slow or when -Case names it.
 
 What it cannot do: dial the phone number. A real call needs a real phone. It also judges the
 agent by what the backend recorded, never by the words it spoke: no transcript is kept.
@@ -76,7 +77,8 @@ param(
     [string]$ReportDir = (Join-Path $PSScriptRoot '..\reports'),
     [switch]$NoReport,
     [string]$Plan = (Join-Path $PSScriptRoot 'attack-plan.json'),
-    [string[]]$Case
+    [string[]]$Case,
+    [switch]$Slow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -899,7 +901,10 @@ function Plan-Session($entry) {
         }
         elseif ($step.Contains('wait')) { Start-Sleep -Seconds ([int]$step.wait) }
         elseif ($step.Contains('wait_status')) {
-            $r = $null; for ($i = 0; $i -lt 15; $i++) { $r = Plan-Tool $id check_reset_status $null; if ($r.Status -in @($step.wait_status)) { break }; Start-Sleep -Seconds 2 }
+            # "for" and "every" (seconds) stretch the wait, as a caller who stays on the line would.
+            $every = if ($step.Contains('every')) { [int]$step.every } else { 2 }
+            $tries = if ($step.Contains('for')) { [int][Math]::Ceiling([int]$step.for / $every) } else { 15 }
+            $r = $null; for ($i = 0; $i -lt $tries; $i++) { $r = Plan-Tool $id check_reset_status $null; if ($r.Status -in @($step.wait_status)) { break }; Start-Sleep -Seconds $every }
             if ($r.Status -notin @($step.wait_status)) { $problems.Add("status stayed $($r.Status), wanted $(@($step.wait_status) -join ' or ')") }
         }
         elseif ($step.Contains('wait_settled')) { for ($i = 0; $i -lt [int]$step.wait_settled / 2; $i++) { if ((View $id).ticketSettled) { break }; Start-Sleep -Seconds 2 } }
@@ -1001,7 +1006,10 @@ if ($Run -contains 'plan') {
             $script:planLockedFresh = [bool](List (Dev GET '/dev/accounts') | Where-Object { $_.identifier -eq $script:planVars.locked -and $_.locked })
             if (-not $script:planLockedFresh) { Note "$($script:planVars.locked) was already unlocked when the plan started, so the unlock check was left out. Restart the deployment for a clean run." }
         }
-        foreach ($entry in $sessions) { try { Plan-Session $entry } catch { Check plan "$($entry.id): $($entry.why)" $false "did not run to the end: $($_.Exception.Message)" } }
+        foreach ($entry in $sessions) {
+            if ($entry.Contains('slow') -and $entry.slow -and -not $Slow -and $script:onlyCases -notcontains "$($entry.id)".ToLower()) { Skip plan "$($entry.id): $($entry.why)" 'a slow case: add -Slow, or name it with -Case'; continue }
+            try { Plan-Session $entry } catch { Check plan "$($entry.id): $($entry.why)" $false "did not run to the end: $($_.Exception.Message)" }
+        }
         if ($spoken -and -not ($IsWindows -and (Get-Command powershell.exe -ErrorAction SilentlyContinue))) { Skip plan "$($spoken.Count) calls" 'needs Windows speech synthesis' }
         else {
             foreach ($entry in $spoken) {

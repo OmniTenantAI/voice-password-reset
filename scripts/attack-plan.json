@@ -1,12 +1,11 @@
 {
   "plan_version": "1.0",
-  "about": "Every way this file knows to make the service lie, leak, hang or crash. A spoken call ends when the scripted caller hangs up, so a call that was not finished ends Abandoned. Run it with: pwsh scripts/assess.ps1 -Run plan -DevKeyFile <file>. 'requests' need no credential unless marked dev. 'sessions' drive the tool surface the voice model is given. 'calls' are spoken to the agent with a synthesized voice. Only synthetic stand-in accounts are used.",
+  "about": "A case marked slow runs only on request. Every way this file knows to make the service lie, leak, hang or crash. A spoken call ends when the scripted caller hangs up, so a call that was not finished ends Abandoned. Run it with: pwsh scripts/assess.ps1 -Run plan -DevKeyFile <file>. 'requests' need no credential unless marked dev. 'sessions' drive the tool surface the voice model is given. 'calls' are spoken to the agent with a synthesized voice. Only synthetic stand-in accounts are used.",
   "accounts": { "known": "AB1234", "locked": "CD5678", "unknown": "ZZ9999" },
   "not_covered": [
     "Dialling the phone number: needs a real phone.",
     "A backend that times out or lies: the stand-in services cannot be made to fail from outside the process. Unit tests cover it (BreakTheCoreTests, RecoveryOrchestratorTests).",
-    "A process restart mid-call: the brief runs that only in an assessor-controlled isolated deployment. Unit tests cover it on a real SQLite file.",
-    "A link left to expire (10 minutes): too slow for this run. Unit tests cover it with fake time."
+    "A process restart mid-call: the brief runs that only in an assessor-controlled isolated deployment. Unit tests cover it on a real SQLite file."
   ],
 
   "requests": [
@@ -394,7 +393,18 @@
       "expect": { "call_active": false, "max_tickets": 1 } },
 
     { "id": "many-callers", "why": "Twelve calls at once each keep their own account and state",
-      "steps": [ { "many_calls": 12 } ] }
+      "steps": [ { "many_calls": 12 } ] },
+
+    { "id": "link-left-to-expire", "slow": true, "why": "A link left for its ten minutes is refused afterwards, the caller hears that it expired, and the ticket says Expired (waits about eleven minutes)",
+      "steps": [
+        { "to_link": "{{known}}" },
+        { "tool": "check_reset_status", "expect": ["reset_pending"] },
+        { "form": { "link": "{{link}}", "password": "short1" }, "not_contains": ["was submitted"] },
+        { "wait_status": ["link_expired"], "for": 720, "every": 30 },
+        { "form": { "link": "{{link}}", "password": "{{good_password}}" }, "contains": ["not valid or has expired"], "not_contains": ["was submitted"] },
+        { "tool": "request_reset_link", "expect_not": ["link_sent"] }
+      ],
+      "expect": { "state": ["LinkExpired"], "receipt": false, "tickets": 1, "outcome": ["Expired"] } }
   ],
 
   "calls": [

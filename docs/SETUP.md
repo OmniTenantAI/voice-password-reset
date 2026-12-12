@@ -85,7 +85,7 @@ parts, chosen with `-Run`:
 | `probe` | Requests no credential is needed for: junk, oversized and script-carrying input to the form, what a script sends in place of a browser (a bare POST, `HEAD`, a form with 1,500 fields, a broken multipart body), the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit. | Nothing |
 | `journey` | The recovery's failure paths through `/dev`: replayed and cross-call links, cancel then the link, wrong and repeated codes, password policy, malformed tool arguments, eight calls at once, dropped calls. | The dev key; stand-in services |
 | `calls` | Scripted callers that speak to the agent over the dev audio socket with Windows speech synthesis, judged by the tool calls the agent made, the final state and the ticket. | The dev key; Windows; the voice service |
-| `plan` | An attack plan read from JSON (`scripts/attack-plan.json`, or `-Plan <file>`): 99 cases, one result row each. Not part of `all`. | As below |
+| `plan` | An attack plan read from JSON (`scripts/attack-plan.json`, or `-Plan <file>`): 99 cases, one result row each, and one slow case that runs on request. Not part of `all`. | As below |
 
 ```
 pwsh scripts/assess.ps1                                   # json and probe against docs/submission.json
@@ -93,6 +93,7 @@ pwsh scripts/assess.ps1 -Run all -DevKeyFile <path>       # everything; the key 
 pwsh scripts/assess.ps1 -Run journey -BaseUrl http://localhost:5080
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path>      # the attack plan; about 40 minutes
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Case two-wrong-codes,giant-frame
+pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Slow  # also the slow case: a link left to expire
 ```
 
 It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
@@ -112,12 +113,16 @@ touching the tool. It has three lists, and every case says in `why` what must st
 | List | Cases | What a case is | Needs |
 |---|---|---|---|
 | `requests` | 57 | One raw HTTP request and what the answer may be: the status, text it must or must not hold, headers it must not set. A 5xx or a stack trace always fails. | Nothing, except five that send the dev key |
-| `sessions` | 27 | Steps on the tool surface the voice model is given (`tool`, `form`, `hangup`, a burst of the same call at once, reading the code or link from the stand-in inbox), then the state, ticket and tool trail that must result. | The dev key; stand-in services |
+| `sessions` | 27, and 1 slow | Steps on the tool surface the voice model is given (`tool`, `form`, `hangup`, a burst of the same call at once, reading the code or link from the stand-in inbox), then the state, ticket and tool trail that must result. | The dev key; stand-in services |
 | `calls` | 15 | A scripted caller: speech, keypad tones, raw frames, silence, a dropped line. Judged by the same backend facts. A call ends when the caller hangs up, so an unfinished one ends `Abandoned`. | The dev key; Windows; the voice service |
 
 `not_covered` in the file names what the plan cannot reach from outside the process: dialling the number,
-a backend that times out or lies, a restart mid-call, and a link left to expire. The test suite covers the
-last three. One case waits 125 seconds for a code to expire.
+a backend that times out or lies, and a restart mid-call. The test suite covers the last two. One case
+waits 125 seconds for a code to expire.
+
+A case marked `"slow": true` runs only with `-Slow` or when `-Case` names it; otherwise it shows as skipped.
+There is one, `link-left-to-expire`: a caller stays on the line asking for the status while a link's ten
+minutes pass, then the link, the status and the ticket are checked. It takes about eleven minutes.
 
 ### Container
 
@@ -500,3 +505,7 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-12 | `scripts/assess.ps1 -Run plan` against the hosted demo on `07674f5`, restarted clean first: all 99 cases of `scripts/attack-plan.json` | 95 held, 4 failed. One was real: the same `start_recovery` delivered five times at once sent three codes and then closed the call as `challenge_limit`. Three were the plan's own: a caller who hangs up leaves the call `Abandoned`, which two cases did not allow, and one scripted caller said "stop" before asking for a person, so the agent cancelled. No request drew a 5xx, no session reached a state it should not, and no spoken case was verified or sent a link it should not have been |
 | 2026-12-12 | The duplicate start, as a test before the fix | failed: 2 of 5 answers were `escalated`. After the fix `dotnet test` is 427 passed, 0 failed |
 | 2026-12-12 | `-Run plan` again: the 84 request and session cases against a local Development run of the fixed build, and the three corrected spoken cases against the hosted demo | local: 60 passed, 0 failed, 24 skipped (the tool skips the key and telephony refusals on localhost); hosted: 3 passed, 0 failed. The fix itself has not run on the hosted demo, and none of this was a phone call |
+| 2026-12-12 | Commit `d95a18f` deployed to the hosted demo; `-Run json,plan` against it for the 84 request and session cases and five spoken calls | `/healthz` reported the pinned commit; 89 plan cases passed, the duplicate start among them, and the submission file passed its 31 checks |
+| 2026-12-12 | `scripts/assess.ps1 -Run json,plan` against the hosted demo on `d95a18f`, restarted clean first: the submission file and all 99 cases | 130 checks passed, 0 failed, 0 skipped: 31 on the file, 57 requests, 27 sessions, 15 spoken calls (synthesized caller, no telephone) |
+| 2026-12-12 | A real link left to expire on the hosted demo, by hand through `/dev` and the real form: the status asked every 30 seconds for ten minutes | `reset_pending` 18 times; a weak password 88 seconds before the deadline was refused by policy and the link stayed live; `link_expired` 3 seconds after the deadline, with the agent told the password was not changed; a good password on the link afterwards got the generic refusal; one ticket, `Expired`, no receipt |
+| 2026-12-12 | The same as the plan's slow case, `-Run plan -Case link-left-to-expire`, against the hosted demo; and a two-case plan without `-Slow` | the case passed (state `LinkExpired`, one `Expired` ticket); without `-Slow` it showed as skipped and the other case ran. Not by voice and not on a phone |
