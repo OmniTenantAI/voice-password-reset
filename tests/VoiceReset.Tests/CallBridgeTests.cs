@@ -301,6 +301,77 @@ public sealed class CallBridgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_result_the_backend_is_already_announcing_is_not_asked_for_a_second_time()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        await CallToolAsync("c2", "submit_verification_code", """{\"code\":\"CODE\"}""".Replace("CODE", _h.CodeFor(Harness.Account)));
+        await CallToolAsync("c3", "request_reset_link", "{}");
+
+        // The caller says they are done just as the backend's own check sees the receipt: the model's
+        // turn has begun, so the backend's announcement waits behind it, and the model asks as well.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await _h.SubmitFormAsync(Harness.Account);
+        await UntilAsync(async () => (await _h.SessionAsync(_sessionId)).State == RecoveryState.ResetConfirmed);
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c4","name":"check_reset_status","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        string? answer = null, announcement = null;
+        while (answer is null || announcement is null)
+        {
+            using var message = await NextAsync(_model);
+            var root = message.RootElement;
+            switch (root.GetProperty("type").GetString())
+            {
+                case "conversation.item.create":
+                    answer = root.GetProperty("item").GetProperty("output").GetString();
+                    break;
+                case "response.create":
+                    Assert.Null(announcement);
+                    announcement = root.TryGetProperty("response", out var response) ? response.GetProperty("instructions").GetString() : "";
+                    break;
+            }
+        }
+
+        Assert.StartsWith("Backend update, not said by the caller", announcement);
+        Assert.Contains("confirmed the password reset with a receipt", announcement);
+        Assert.Contains("reset_confirmed", answer);
+
+        // The announcement is spoken, then the model ends the call. Nothing else was asked of it.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        await _bridge.WaitAsync(Patience);
+
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+        Assert.Contains("backend update", answer); // the model's own check is pointed at the announcement
+        Assert.Equal(TicketOutcome.Resolved, Assert.Single(_h.Tickets.Tickets).Ticket.Outcome);
+    }
+
+    [Fact]
+    public async Task Nothing_is_asked_of_the_model_after_end_call_even_by_a_request_that_was_waiting()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        await CallToolAsync("c2", "submit_verification_code", """{\"code\":\"CODE\"}""".Replace("CODE", _h.CodeFor(Harness.Account)));
+        await CallToolAsync("c3", "request_reset_link", "{}");
+
+        // The model is already saying goodbye when the backend's announcement joins the queue behind it.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await _h.SubmitFormAsync(Harness.Account);
+        await UntilAsync(async () => (await _h.SessionAsync(_sessionId)).State == RecoveryState.ResetConfirmed);
+        await Task.Delay(TimeSpan.FromMilliseconds(300));
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        await _bridge.WaitAsync(Patience);
+
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
     public async Task End_call_hangs_up_and_records_that_the_call_ended()
     {
         await FinishGreetingAsync();
@@ -405,6 +476,52 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
             message.Dispose();
         }
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> condition)
+    {
+        var deadline = DateTime.UtcNow + Patience;
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The condition was not met in time.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50));
+        }
+    }
+
+    /// <summary>The type of each message the bridge has sent and the test has not yet read, once the bridge has ended.</summary>
+    private static async Task<List<string?>> RestFromBridgeAsync(WebSocket socket)
+    {
+        var types = new List<string?>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var chunk = new byte[8192];
+        try
+        {
+            while (true)
+            {
+                using var buffer = new MemoryStream();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await socket.ReceiveAsync(chunk, timeout.Token);
+                    buffer.Write(chunk, 0, result.Count);
+                }
+                while (!result.EndOfMessage);
+
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    break;
+                }
+
+                using var message = JsonDocument.Parse(buffer.ToArray());
+                types.Add(message.RootElement.GetProperty("type").GetString());
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
+        {
+            // The bridge has gone: everything it sent has been read.
+        }
+
+        return types;
     }
 
     private static async Task<JsonDocument> NextAsync(WebSocket socket)

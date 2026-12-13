@@ -20,6 +20,14 @@ public static class AgentPrompt
     /// <summary>Leads the backend update after the caller keys the verification code in.</summary>
     public const string KeyedCode = "The caller entered the verification code on the keypad. ";
 
+    /// <summary>
+    /// The answer to a check the model made while a backend update was already carrying the same closing
+    /// result. It points at that update, so the result and the goodbye are each said once.
+    /// </summary>
+    public const string ResultInUpdate =
+        "This result is being given to you in a backend update. Follow that update: tell the caller once, "
+        + "say goodbye once, then call end_call. Do not say any of it a second time.";
+
     /// <summary>Wraps a backend-originated update so it is not mistaken for something the caller said.</summary>
     public static string BackendUpdate(string guidance) =>
         "Backend update, not said by the caller: " + guidance

@@ -125,6 +125,11 @@ public sealed class CallBridge(
     private int _silencePrompts;
     private string _lastPollStatus = "reset_pending";
 
+    // A closing result is handed to the model once. The backend's own check and the model's can see
+    // it in the same moment; whichever is second must not ask for it to be said again.
+    private int _responsesStarted;
+    private int? _closingToldAt;
+
     // Counts for the one line logged when the call ends. Never the audio itself.
     private string? _endedBy;
     private long _callerAudioMessages;
@@ -355,6 +360,14 @@ public sealed class CallBridge(
                     ? await orchestrator.StartRecoveryAsync(sessionId, identifier, ct)
                     : await orchestrator.SubmitCodeAsync(sessionId, code, ct);
                 await AfterOutcomeAsync(outcome, ct);
+                if (outcome.EndCall)
+                {
+                    lock (_sync)
+                    {
+                        _closingToldAt ??= _responsesStarted;
+                    }
+                }
+
                 var lead = identifier is not null ? AgentPrompt.KeyedIdentifier : AgentPrompt.KeyedCode;
                 await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(lead + outcome.Guidance)), ct);
             }
@@ -423,6 +436,7 @@ public sealed class CallBridge(
                 case "response.created":
                     lock (_sync)
                     {
+                        _responsesStarted++;
                         _responseActive = true;
                         _unconfirmedRequest = null;
                     }
@@ -493,18 +507,30 @@ public sealed class CallBridge(
 
     private void QueueToolCall(string callId, string name, string? argumentsJson)
     {
+        int asked;
         lock (_sync)
         {
             if (!_handledCalls.Add(callId))
             {
                 return; // the same call announced by a second event
             }
+
+            asked = _responsesStarted;
+            if (name == ToolDispatcher.EndCall)
+            {
+                // Taken as it arrives, not when its turn in the work queue comes: the response that
+                // carries it can finish first, and must not release a request that was waiting.
+                _goodbyeSaid = true;
+                _closingSince ??= time.GetUtcNow();
+                _pendingResponses.Clear();
+            }
         }
 
-        _work.Writer.TryWrite(ct => HandleToolCallAsync(callId, name, argumentsJson, ct));
+        _work.Writer.TryWrite(ct => HandleToolCallAsync(callId, name, argumentsJson, asked, ct));
     }
 
-    private async Task HandleToolCallAsync(string callId, string name, string? argumentsJson, CancellationToken ct)
+    /// <param name="asked">The responses started when the call arrived: which of the model's turns asked.</param>
+    private async Task HandleToolCallAsync(string callId, string name, string? argumentsJson, int asked, CancellationToken ct)
     {
         JsonElement arguments = default;
         if (!string.IsNullOrWhiteSpace(argumentsJson))
@@ -533,7 +559,19 @@ public sealed class CallBridge(
         log.LogInformation("Session {SessionId}: tool {Tool} -> {Status}", sessionId, ToolDispatcher.SafeName(name), outcome.Status);
         await AfterOutcomeAsync(outcome, ct);
 
-        var output = JsonSerializer.Serialize(new { status = outcome.Status, guidance = outcome.Guidance });
+        // The model asked in a turn that began before the caller started being told this closing
+        // result by a backend update. That update says it; a second response would say it twice.
+        var alreadyTold = false;
+        if (outcome.EndCall && name != ToolDispatcher.EndCall)
+        {
+            lock (_sync)
+            {
+                alreadyTold = _closingToldAt is { } told && asked <= told;
+                _closingToldAt ??= _responsesStarted;
+            }
+        }
+
+        var output = JsonSerializer.Serialize(new { status = outcome.Status, guidance = alreadyTold ? AgentPrompt.ResultInUpdate : outcome.Guidance });
         await SendVoiceAsync(
             JsonSerializer.Serialize(new { type = "conversation.item.create", item = new { type = "function_call_output", call_id = callId, output } }), ct);
 
@@ -549,6 +587,11 @@ public sealed class CallBridge(
                 _pendingResponses.Clear();
             }
 
+            return;
+        }
+
+        if (alreadyTold)
+        {
             return;
         }
 
@@ -690,6 +733,11 @@ public sealed class CallBridge(
             announce = outcome.Status != "reset_pending"
                 && (outcome.Status != _lastPollStatus || outcome.Status == "policy_rejected");
             _lastPollStatus = outcome.Status;
+            if (outcome.EndCall)
+            {
+                announce &= _closingToldAt is null;
+                _closingToldAt ??= _responsesStarted;
+            }
         }
 
         if (announce)
@@ -706,6 +754,11 @@ public sealed class CallBridge(
     {
         lock (_sync)
         {
+            if (_goodbyeSaid)
+            {
+                return; // the model has asked to hang up: nothing new is said after that
+            }
+
             if (_responseActive)
             {
                 _pendingResponses.Enqueue(responseCreateJson);
