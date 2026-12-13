@@ -7,8 +7,66 @@
 const STORE_KEY = 'voicereset.inbox.account';
 const POLL_MS = 2000;
 
+const FORM_CLOSES_AFTER_MS = 4000;
+const TAB_CLOSES_AFTER_S = 15;
+
 const $ = (id) => document.getElementById(id);
 const rendered = new Map();
+
+// The end of a call, as this page sees it: the recovery it watched in progress has ended.
+// It then closes the reset form it opened and, after a countdown the caller can stop, itself.
+// A browser lets a page close only a tab that a script opened or that has no history, so
+// closing the tab is an attempt. Where it is refused the page shuts instead: its contents are
+// hidden, it stops reading the mailbox, and one button opens it again.
+let resetTab = null;
+let watchedCall = 0;
+let countdown = null;
+let keepOpen = false;
+let shut = false;
+
+function shutPage() {
+  shut = true;
+  document.querySelector('main').hidden = true;
+  showDone('This call is finished and the inbox is closed. You can close this tab.', false);
+  $('done-reopen').hidden = false;
+}
+
+function showDone(text, canKeep) {
+  $('done-text').textContent = text || '';
+  $('done-keep').hidden = !canKeep;
+  $('done').hidden = !text;
+}
+
+function stopCountdown() {
+  if (countdown) clearInterval(countdown);
+  countdown = null;
+}
+
+function callDone() {
+  const form = resetTab;
+  resetTab = null;
+  if (form) setTimeout(() => { if (!form.closed) form.close(); }, FORM_CLOSES_AFTER_MS);
+  if (keepOpen) {
+    showDone('This call is finished. You can close this tab.', false);
+    return;
+  }
+
+  let left = TAB_CLOSES_AFTER_S;
+  const tick = () => {
+    if (left > 0) {
+      showDone(`This call is finished. This tab closes in ${left} second${left === 1 ? '' : 's'}.`, true);
+      left -= 1;
+      return;
+    }
+    stopCountdown();
+    window.close();
+    // Still running: the browser refused.
+    setTimeout(shutPage, 500);
+  };
+  stopCountdown();
+  tick();
+  countdown = setInterval(tick, 1000);
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -71,6 +129,15 @@ function mailCard(message, usable) {
     open.href = link.href;
     open.target = '_blank';
     open.rel = 'noopener noreferrer';
+    // Opened by script where the browser allows, so this page can close it when the call is done.
+    // Where it is blocked, the link opens the form as an ordinary new tab.
+    open.addEventListener('click', (event) => {
+      const tab = window.open(link.href, '_blank');
+      if (tab) {
+        resetTab = tab;
+        event.preventDefault();
+      }
+    });
     mail.append(open);
   }
   return mail;
@@ -107,7 +174,17 @@ function renderInbox(account, messages) {
     (message) => mailCard(message, false));
 
   const latestCall = Math.max(0, ...messages.map((message) => message.call));
-  const began = messages.filter((message) => message.call === latestCall).map((message) => Date.parse(message.at));
+  const latest = messages.filter((message) => message.call === latestCall);
+  if (latest.some((message) => message.live)) {
+    watchedCall = latestCall;
+    stopCountdown();
+    showDone(null);
+  } else if (watchedCall === latestCall && latest.length && latest.every((message) => message.ended)) {
+    watchedCall = 0;
+    callDone();
+  }
+
+  const began = latest.map((message) => Date.parse(message.at));
   return began.length ? Math.min(...began) : null;
 }
 
@@ -140,8 +217,10 @@ async function refresh() {
   renderTickets(tickets, renderInbox(account, messages));
 }
 
+// A hidden page rests, except while it is watching a call: the caller is then in the reset form's
+// tab, and this page is the one that sees the call end.
 function poll() {
-  if (document.hidden) return;
+  if (shut || (document.hidden && !watchedCall)) return;
   refresh().then(() => showError(null), showError);
 }
 
@@ -164,7 +243,16 @@ async function main() {
 
     $('account').addEventListener('change', () => {
       sessionStorage.setItem(STORE_KEY, $('account').value);
+      watchedCall = 0;
+      stopCountdown();
+      showDone(null);
       poll();
+    });
+    $('done-reopen').addEventListener('click', () => window.location.reload());
+    $('done-keep').addEventListener('click', () => {
+      keepOpen = true;
+      stopCountdown();
+      showDone('This call is finished. You can close this tab.', false);
     });
     await refresh();
   } catch (error) {

@@ -192,6 +192,7 @@ public sealed partial class DevAccessTests : IDisposable
         await agent.PostAsync($"/dev/calls/{first}/hangup", null);
         code = Assert.Single((await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/AB1234/messages")).EnumerateArray());
         Assert.False(code.GetProperty("live").GetBoolean());
+        Assert.True(code.GetProperty("ended").GetBoolean());
 
         // A second call for the same account: only its code works, and it is numbered as a new call.
         var second = (await (await agent.PostAsync("/dev/calls", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetString();

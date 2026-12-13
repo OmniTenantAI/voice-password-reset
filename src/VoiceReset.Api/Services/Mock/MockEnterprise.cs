@@ -41,9 +41,11 @@ public sealed class MockOptions
 /// <summary>
 /// One message in the stand-in inbox. <paramref name="Call"/> numbers the account's recoveries in
 /// order. <paramref name="Live"/> is false once the recovery the message belongs to is finished,
-/// cancelled or expired, so a page can set aside what no longer works.
+/// cancelled or expired, so a page can set aside what no longer works. <paramref name="Ended"/> is true
+/// only when that recovery is over for good, which is how a page tells a finished call from a code
+/// that ran out and can be sent again.
 /// </summary>
-public sealed record MockInboxMessage(DateTimeOffset At, string Subject, string Body, int Call = 1, bool Live = true);
+public sealed record MockInboxMessage(DateTimeOffset At, string Subject, string Body, int Call = 1, bool Live = true, bool Ended = false);
 
 /// <summary>
 /// An in-process stand-in for the interviewer's mock identity issuer, reset backend and inbox,
@@ -236,12 +238,16 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
                     calls.Add(recovery);
                 }
 
-                messages.Add(message with { Call = calls.IndexOf(recovery) + 1, Live = InProgress(recovery, now) });
+                messages.Add(message with { Call = calls.IndexOf(recovery) + 1, Live = InProgress(recovery, now), Ended = Over(recovery) });
             }
 
             return messages;
         }
     }
+
+    /// <summary>Ended for good: completed, cancelled or out of tries. A code or link that merely ran out is not.</summary>
+    private static bool Over(Recovery recovery) =>
+        recovery.Cancelled || recovery.Completed || recovery.WrongSubmissions >= MaxWrongSubmissions;
 
     private static bool InProgress(Recovery recovery, DateTimeOffset now) =>
         !recovery.Cancelled && !recovery.Completed && recovery.WrongSubmissions < MaxWrongSubmissions

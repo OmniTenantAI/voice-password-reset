@@ -20,6 +20,11 @@
 </header>
 
 <p class="banner" id="error" role="alert" hidden></p>
+<p class="banner done" id="done" role="status" hidden>
+  <span id="done-text"></span>
+  <button type="button" class="button" id="done-keep">Keep this tab open</button>
+  <button type="button" class="button" id="done-reopen" hidden>Open the inbox again</button>
+</p>
 
 <main class="grid two">
   <section class="panel" aria-labelledby="inbox-title">
@@ -35,8 +40,9 @@
     </form>
     <p class="note spaced">Say it one character at a time, or key it in: <span class="keys" id="keyed"></span> then
       pound. A letter is the key it is printed on. The code can be read aloud or keyed in too.</p>
-    <p class="note spaced">Newest first. A code lasts two minutes and a link ten. Messages that no longer work are
-      set aside when the call is done.</p>
+    <p class="note spaced">Newest first. A code lasts two minutes and a link ten. When the call is done its
+      messages are set aside, the reset form opened from here is closed, and this page closes: the whole tab where
+      the browser allows it, otherwise its contents.</p>
     <ul class="inbox" id="inbox"></ul>
     <details class="earlier" id="inbox-earlier-box" hidden>
       <summary id="inbox-earlier-count"></summary>

@@ -180,3 +180,6 @@ label { display: block; font-size: 13px; font-weight: 550; margin-bottom: .25rem
 .earlier .inbox { margin-top: .6rem; opacity: .7; }
 .ticket time { float: right; color: var(--muted); font-size: 12.5px; }
 .keys { font-family: ui-monospace, Consolas, monospace; color: var(--text); letter-spacing: .08em; }
+.banner.done { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; background: var(--ok-bg); color: var(--ok-fg); }
+/* The hidden attribute wins over any display set above. */
+[hidden] { display: none !important; }

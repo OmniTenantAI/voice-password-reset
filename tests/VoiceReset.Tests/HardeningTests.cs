@@ -16,6 +16,40 @@ public sealed class HardeningTests : IDisposable
 
     public void Dispose() => _h.Dispose();
 
+    // ---- the stand-in inbox tells a finished call from a code that ran out -------------------
+
+    [Fact]
+    public async Task A_code_that_ran_out_is_not_live_but_its_call_is_not_ended()
+    {
+        var id = await _h.NewCallAsync();
+        await _h.Orchestrator.StartRecoveryAsync(id, Harness.Account, default);
+        var sent = Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
+        Assert.True(sent.Live);
+        Assert.False(sent.Ended);
+
+        _h.Time.Advance(TimeSpan.FromMinutes(3));
+
+        // The agent can still send another code: a page must not treat this as the end of the call.
+        var ranOut = Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
+        Assert.False(ranOut.Live);
+        Assert.False(ranOut.Ended);
+    }
+
+    [Fact]
+    public async Task A_completed_or_cancelled_recovery_is_ended_in_the_inbox()
+    {
+        await _h.CallAwaitingResetAsync();
+        Assert.All(_h.Enterprise.ReadInbox(Harness.Account), m => Assert.False(m.Ended));
+
+        await _h.SubmitFormAsync(Harness.Account);
+        Assert.All(_h.Enterprise.ReadInbox(Harness.Account), m => Assert.True(m.Ended));
+
+        var second = await _h.NewCallAsync();
+        await _h.Orchestrator.StartRecoveryAsync(second, Harness.LockedAccount, default);
+        await _h.Orchestrator.CancelAsync(second, default);
+        Assert.True(Assert.Single(_h.Enterprise.ReadInbox(Harness.LockedAccount)).Ended);
+    }
+
     // ---- a link is out: ask the reset backend before recording anything else ----------------
 
     [Fact]
