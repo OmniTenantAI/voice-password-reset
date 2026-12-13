@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Azure.Core;
 using Microsoft.Extensions.Options;
@@ -79,7 +80,7 @@ public sealed class CallBridgeFactory(
 ///   session id of this connection, and what comes back is all the model is told.
 /// - However the bridge ends, the call is hung up and the recovery session is told the call ended.
 /// </summary>
-public sealed class CallBridge(
+public sealed partial class CallBridge(
     string sessionId,
     string? callConnectionId,
     WebSocket caller,
@@ -130,10 +131,18 @@ public sealed class CallBridge(
     private int _responsesStarted;
     private int? _closingToldAt;
 
-    // Counts for the one line logged when the call ends. Never the audio itself.
+    // What the model was told when the request closed, kept so it can be given once more to a
+    // model that answered with something else. What the current response has done so far.
+    private string? _closingGuidance;
+    private bool _closingRepeated;
+    private bool _goodbyeInResponse;
+    private bool _toolInResponse;
+
+    // Counts for the one line logged when the call ends. Never the audio itself, nor what was said.
     private string? _endedBy;
     private long _callerAudioMessages;
     private double _agentAudioSeconds;
+    private int _goodbyes;
 
     public async Task RunAsync(CancellationToken requestAborted)
     {
@@ -169,8 +178,8 @@ public sealed class CallBridge(
             await stop.CancelAsync();
             await FinishAsync();
             log.LogInformation(
-                "Session {SessionId}: bridge ended ({Reason}); caller audio messages {CallerAudio}, agent audio {AgentAudio:F1} s",
-                sessionId, _endedBy ?? "request aborted", Interlocked.Read(ref _callerAudioMessages), _agentAudioSeconds);
+                "Session {SessionId}: bridge ended ({Reason}); caller audio messages {CallerAudio}, agent audio {AgentAudio:F1} s, goodbyes {Goodbyes}",
+                sessionId, _endedBy ?? "request aborted", Interlocked.Read(ref _callerAudioMessages), _agentAudioSeconds, _goodbyes);
         }
     }
 
@@ -248,7 +257,17 @@ public sealed class CallBridge(
                 // Same format on both sides (PCM 24 kHz mono), so the payload passes through untouched.
                 // Only base64 passes: the payload is written into a JSON event and must not be able to add to it.
                 Interlocked.Increment(ref _callerAudioMessages);
-                await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
+                bool heard;
+                lock (_sync)
+                {
+                    // Nothing said can change a closed request, and an answer would be a second goodbye.
+                    heard = !(_goodbyeSaid && _state.IsTerminal());
+                }
+
+                if (heard)
+                {
+                    await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
+                }
             }
             else if (kind == "DtmfData" && Text(Child(root, "dtmfData"), "data") is { Length: > 0 } key)
             {
@@ -365,6 +384,7 @@ public sealed class CallBridge(
                     lock (_sync)
                     {
                         _closingToldAt ??= _responsesStarted;
+                        _closingGuidance ??= outcome.Guidance;
                     }
                 }
 
@@ -419,8 +439,12 @@ public sealed class CallBridge(
                         _lastCallerActivity = now;
                         _silencePrompts = 0;
 
-                        // The caller spoke over the goodbye: give the model a chance to answer.
-                        _goodbyeSaid = false;
+                        // The caller spoke over the goodbye: give the model a chance to answer,
+                        // unless the request is closed and there is nothing left to answer with.
+                        if (!_state.IsTerminal())
+                        {
+                            _goodbyeSaid = false;
+                        }
                     }
 
                     break;
@@ -439,6 +463,20 @@ public sealed class CallBridge(
                         _responsesStarted++;
                         _responseActive = true;
                         _unconfirmedRequest = null;
+                        _goodbyeInResponse = _toolInResponse = false;
+                    }
+
+                    break;
+
+                case "response.audio_transcript.done":
+                    // Read for one word and dropped: what the agent said is never kept or logged.
+                    if (Text(root, "transcript") is { } said && SaysGoodbye().Count(said) is > 0 and var times)
+                    {
+                        lock (_sync)
+                        {
+                            _goodbyeInResponse = true;
+                            _goodbyes += times;
+                        }
                     }
 
                     break;
@@ -478,14 +516,16 @@ public sealed class CallBridge(
                     break;
 
                 case "response.done":
-                    await OnResponseFinishedAsync(retryUnconfirmed: false, ct);
+                    // A response the caller cut short did not finish what it was saying.
+                    var completed = Text(Child(root, "response"), "status") is not ("cancelled" or "failed" or "incomplete");
+                    await OnResponseFinishedAsync(retryUnconfirmed: false, completed, ct);
                     break;
 
                 case "error":
                     // The service's message can echo request content, so only its code is logged.
                     var code = Text(Child(root, "error"), "code");
                     log.LogWarning("Session {SessionId}: voice service error {Code}", sessionId, code ?? "unknown");
-                    await OnResponseFinishedAsync(retryUnconfirmed: true, ct);
+                    await OnResponseFinishedAsync(retryUnconfirmed: true, completed: false, ct);
                     break;
             }
         }
@@ -516,6 +556,7 @@ public sealed class CallBridge(
             }
 
             asked = _responsesStarted;
+            _toolInResponse = true;
             if (name == ToolDispatcher.EndCall)
             {
                 // Taken as it arrives, not when its turn in the work queue comes: the response that
@@ -568,6 +609,7 @@ public sealed class CallBridge(
             {
                 alreadyTold = _closingToldAt is { } told && asked <= told;
                 _closingToldAt ??= _responsesStarted;
+                _closingGuidance ??= outcome.Guidance;
             }
         }
 
@@ -737,6 +779,7 @@ public sealed class CallBridge(
             {
                 announce &= _closingToldAt is null;
                 _closingToldAt ??= _responsesStarted;
+                _closingGuidance ??= outcome.Guidance;
             }
         }
 
@@ -773,12 +816,38 @@ public sealed class CallBridge(
         await SendVoiceAsync(responseCreateJson, ct);
     }
 
-    private async Task OnResponseFinishedAsync(bool retryUnconfirmed, CancellationToken ct)
+    /// <summary>
+    /// Releases the next waiting request. Once the call is closing, a response that finished
+    /// having said goodbye is the goodbye: nothing more is asked, and the call ends when its audio
+    /// has played, whether or not the model also called end_call. A closed request's result that
+    /// the model answered with something else is given to it once more, so the caller is told.
+    /// </summary>
+    private async Task OnResponseFinishedAsync(bool retryUnconfirmed, bool completed, CancellationToken ct)
     {
         string? next = null;
         lock (_sync)
         {
             _responseActive = false;
+            var saidGoodbye = completed && _goodbyeInResponse;
+            var calledTool = _toolInResponse;
+            _goodbyeInResponse = _toolInResponse = false;
+            if (saidGoodbye && _closingSince is not null)
+            {
+                _goodbyeSaid = true;
+                _pendingResponses.Clear();
+            }
+
+            if (_goodbyeSaid)
+            {
+                return;
+            }
+
+            if (completed && !calledTool && !retryUnconfirmed && _pendingResponses.Count == 0 && !_closingRepeated
+                && _closingGuidance is { } guidance && _closingToldAt is { } told && _responsesStarted > told)
+            {
+                _closingRepeated = true;
+                _pendingResponses.Enqueue(InstructedResponse(AgentPrompt.BackendUpdate(guidance)));
+            }
 
             // A request refused before its response began (for instance, it raced the caller's
             // own turn) is sent once more, so a backend update is not silently lost.
@@ -850,6 +919,9 @@ public sealed class CallBridge(
 
     private static string InstructedResponse(string instructions) =>
         JsonSerializer.Serialize(new { type = "response.create", response = new { instructions } });
+
+    [GeneratedRegex(@"\b(good\W{0,2}bye|bye)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SaysGoodbye();
 
     // ---- sockets ---------------------------------------------------------------------------
 

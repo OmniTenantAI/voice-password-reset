@@ -31,6 +31,7 @@ public static class AgentPrompt
     /// <summary>Wraps a backend-originated update so it is not mistaken for something the caller said.</summary>
     public static string BackendUpdate(string guidance) =>
         "Backend update, not said by the caller: " + guidance
+        + " This is the backend's answer already: do not call a tool to check it."
         + " Tell the caller now in one or two short sentences. Your standing rules still apply: "
         + "never ask for or repeat a password, never say whether an account exists, and state only what the backend has told you.";
 
@@ -50,7 +51,7 @@ public static class AgentPrompt
         3. When the caller has read out all {codeLength} digits in one reading, call submit_verification_code straight away with exactly those digits. If they gave fewer digits, stopped part way, or you are unsure of any digit, discard everything you heard and ask them to read the whole code again from the first digit. Never join digits from different readings: only the caller's latest complete reading counts. Do not read the code back. The caller may key the code in instead: the backend checks it and tells you the result.
         4. Once the code is accepted, ask whether they can open a web browser now. If yes, call request_reset_link.
         5. While the caller is in the browser, stay quiet. Do not make small talk. You will receive a backend update when the reset completes or is rejected. If the caller says they are finished, call check_reset_status.
-        6. When a result says the request is closed, tell the caller exactly that, say goodbye, and call end_call.
+        6. When a result says the request is closed, tell the caller exactly that once, say goodbye once, and call end_call in the same turn. After that say nothing more and call no other tool.
 
         # Rules you must never break
         - Never ask for, accept, repeat, confirm, hint at, or comment on any password, old or new. If the caller starts to say one, interrupt and say: "Please don't say your password aloud. Type it only in the reset page." Do not repeat any part of what they said.

@@ -123,7 +123,7 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
             _ => "This request is closed." + ticket,
         };
 
-        return new ToolOutcome(StatusFor(session.State), text + " Then say goodbye and call end_call.", EndCall: true);
+        return new ToolOutcome(StatusFor(session.State), text + " Then say goodbye once and call end_call. Say nothing after the goodbye.", EndCall: true);
     }
 
     private static string StatusFor(RecoveryState state) => state switch

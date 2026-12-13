@@ -337,10 +337,9 @@ public sealed class CallBridgeTests : IAsyncLifetime
         Assert.Contains("confirmed the password reset with a receipt", announcement);
         Assert.Contains("reset_confirmed", answer);
 
-        // The announcement is spoken, then the model ends the call. Nothing else was asked of it.
+        // The announcement is spoken and the model ends the call in the same turn. Nothing else was asked of it.
         await SendAsync(_model, """{"type":"response.created"}""");
-        await SendAsync(_model, """{"type":"response.done"}""");
-        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Your password reset is complete. Goodbye."}""");
         await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
         await SendAsync(_model, """{"type":"response.done"}""");
         await _bridge.WaitAsync(Patience);
@@ -348,6 +347,89 @@ public sealed class CallBridgeTests : IAsyncLifetime
         Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
         Assert.Contains("backend update", answer); // the model's own check is pointed at the announcement
         Assert.Equal(TicketOutcome.Resolved, Assert.Single(_h.Tickets.Tickets).Ticket.Outcome);
+    }
+
+    [Fact]
+    public async Task A_closing_the_model_has_spoken_is_not_asked_for_again_when_it_also_checks_for_itself()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+
+        // Told the result by the backend, the model says it and the goodbye, and in the same turn
+        // makes its own check. That check's answer must not have it say the closing again.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Your password reset is complete. Goodbye."}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c4","name":"check_reset_status","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+
+        // The goodbye was said, so the call ends without waiting for the model to call end_call.
+        await _bridge.WaitAsync(Patience);
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
+    public async Task Once_the_goodbye_of_a_closed_request_is_said_the_caller_is_no_longer_heard()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose(); // end_call has been handled
+
+        // The goodbye is still playing when the caller says "thanks, bye" over it. Nothing they say
+        // can change a closed request, and an answer would be a second goodbye.
+        var halfSecond = new string('A', 32000);
+        await SendAsync(_model, """{"type":"response.audio.delta","delta":"AUDIO"}""".Replace("AUDIO", halfSecond));
+        (await NextAsync(_acs)).Dispose();
+        await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"AAAA"}}""");
+        await SendAsync(_model, """{"type":"input_audio_buffer.speech_started"}""");
+        (await NextAsync(_acs)).Dispose(); // playback flushed
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        var rest = await RestFromBridgeAsync(_model);
+        Assert.DoesNotContain("input_audio_buffer.append", rest);
+        Assert.DoesNotContain("response.create", rest);
+
+        // A late "the caller is speaking" does not reopen the call either.
+        await _bridge.WaitAsync(Patience);
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
+    public async Task A_closing_result_the_model_talked_past_is_given_to_it_once_more_and_only_once()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+
+        // The model answers the result with something else and stops: the caller has not been told.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Let me check the status. Please hold on a moment."}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        using var again = await NextFromBridgeAsync(_model, "response.create");
+        var instructions = again.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+        Assert.StartsWith("Backend update, not said by the caller", instructions);
+        Assert.Contains("confirmed the password reset with a receipt", instructions);
+
+        // It does the same again. It is not asked a third time: the backstop ends the call.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"One moment."}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+    }
+
+    /// <summary>The whole journey up to the backend's own check seeing the receipt and telling the model.</summary>
+    private async Task TakeTheCallToAConfirmedResetAsync()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        await CallToolAsync("c2", "submit_verification_code", """{\"code\":\"CODE\"}""".Replace("CODE", _h.CodeFor(Harness.Account)));
+        await CallToolAsync("c3", "request_reset_link", "{}");
+        await _h.SubmitFormAsync(Harness.Account);
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Contains("confirmed the password reset with a receipt", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
     }
 
     [Fact]
