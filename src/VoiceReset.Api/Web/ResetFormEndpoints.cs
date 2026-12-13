@@ -119,7 +119,7 @@ public static partial class ResetFormEndpoints
             {
                 ResetSubmitKind.Completed => Page(context, Message(
                     "Your new password was submitted.",
-                    "Return to your call. The agent will confirm once the reset system reports it complete.")),
+                    "You can close this tab. Return to your call: the agent will confirm once the reset system reports it complete.")),
                 ResetSubmitKind.PolicyViolation => Page(context, Form(token, "That password was not accepted. " + result.Violation!.Description)),
                 _ => Page(context, Message("This link is not valid or has expired.", "Return to your call and tell the agent.")),
             };

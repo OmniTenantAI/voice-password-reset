@@ -175,6 +175,36 @@ public sealed partial class DevAccessTests : IDisposable
     }
 
     [Fact]
+    public async Task The_inbox_says_which_messages_still_work_and_which_call_each_came_from()
+    {
+        using var factory = Host("Production", Key, openInbox: true);
+        using var caller = Client(factory);
+        using var agent = Client(factory);
+        agent.DefaultRequestHeaders.Add("x-dev-key", Key);
+
+        var first = (await (await agent.PostAsync("/dev/calls", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetString();
+        await agent.PostAsJsonAsync($"/dev/calls/{first}/tools/start_recovery", new { account_identifier = "AB1234" });
+        var code = Assert.Single((await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/AB1234/messages")).EnumerateArray());
+        Assert.True(code.GetProperty("live").GetBoolean());
+        Assert.Equal(1, code.GetProperty("call").GetInt32());
+
+        // The caller hangs up: that code is dead, and the page can set it aside.
+        await agent.PostAsync($"/dev/calls/{first}/hangup", null);
+        code = Assert.Single((await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/AB1234/messages")).EnumerateArray());
+        Assert.False(code.GetProperty("live").GetBoolean());
+
+        // A second call for the same account: only its code works, and it is numbered as a new call.
+        var second = (await (await agent.PostAsync("/dev/calls", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetString();
+        await agent.PostAsJsonAsync($"/dev/calls/{second}/tools/start_recovery", new { account_identifier = "AB1234" });
+        var messages = (await caller.GetFromJsonAsync<JsonElement>("/demo/inbox/AB1234/messages")).EnumerateArray().ToList();
+        Assert.Equal([(1, false), (2, true)], messages.Select(m => (m.GetProperty("call").GetInt32(), m.GetProperty("live").GetBoolean())));
+
+        // The first call's ticket carries when it was recorded: before the second call began.
+        var ticket = Assert.Single((await agent.GetFromJsonAsync<JsonElement>("/dev/tickets")).EnumerateArray());
+        Assert.True(ticket.GetProperty("at").GetDateTimeOffset() <= messages[1].GetProperty("at").GetDateTimeOffset());
+    }
+
+    [Fact]
     public async Task The_unlock_page_posts_only_to_itself_and_runs_no_script()
     {
         using var client = Client();

@@ -100,7 +100,7 @@ public sealed partial class CallBridge(
     private const int MinKeyedIdentifier = 3;
     private const int MaxKeyedIdentifier = 64;
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
 
     private readonly object _sync = new();
@@ -131,12 +131,16 @@ public sealed partial class CallBridge(
     private int _responsesStarted;
     private int? _closingToldAt;
 
-    // What the model was told when the request closed, kept so it can be given once more to a
-    // model that answered with something else. What the current response has done so far.
+    // What the model was told when the request closed, kept so it can be given once more if the
+    // call then goes quiet without a goodbye. What the current response has done so far, and
+    // whether the last one to finish spoke.
     private string? _closingGuidance;
     private bool _closingRepeated;
     private bool _goodbyeInResponse;
-    private bool _toolInResponse;
+    private bool _spokeInResponse;
+    private bool _followUpIfSilent;
+    private (int Index, bool Spoke) _lastEnded;
+    private DateTimeOffset _lastResponseEndedAt;
 
     // Counts for the one line logged when the call ends. Never the audio itself, nor what was said.
     private string? _endedBy;
@@ -421,6 +425,7 @@ public sealed partial class CallBridge(
                     await SendCallerAsync($$"""{"Kind":"AudioData","AudioData":{"Data":"{{base64}}"},"StopAudio":null}""", ct);
                     lock (_sync)
                     {
+                        _spokeInResponse = true;
                         var seconds = base64.Length * 3.0 / 4.0 / BytesPerSecond;
                         _agentAudioSeconds += seconds;
                         var now = time.GetUtcNow();
@@ -463,18 +468,20 @@ public sealed partial class CallBridge(
                         _responsesStarted++;
                         _responseActive = true;
                         _unconfirmedRequest = null;
-                        _goodbyeInResponse = _toolInResponse = false;
+                        _goodbyeInResponse = _spokeInResponse = false;
                     }
 
                     break;
 
                 case "response.audio_transcript.done":
                     // Read for one word and dropped: what the agent said is never kept or logged.
-                    if (Text(root, "transcript") is { } said && SaysGoodbye().Count(said) is > 0 and var times)
+                    if (Text(root, "transcript") is { Length: > 0 } said)
                     {
+                        var times = SaysGoodbye().Count(said);
                         lock (_sync)
                         {
-                            _goodbyeInResponse = true;
+                            _spokeInResponse = true;
+                            _goodbyeInResponse |= times > 0;
                             _goodbyes += times;
                         }
                     }
@@ -556,7 +563,6 @@ public sealed partial class CallBridge(
             }
 
             asked = _responsesStarted;
-            _toolInResponse = true;
             if (name == ToolDispatcher.EndCall)
             {
                 // Taken as it arrives, not when its turn in the work queue comes: the response that
@@ -602,12 +608,15 @@ public sealed partial class CallBridge(
 
         // The model asked in a turn that began before the caller started being told this closing
         // result by a backend update. That update says it; a second response would say it twice.
-        var alreadyTold = false;
+        // A check made in a later turn, by a model that had the result: if that turn is itself
+        // telling the caller, another response would say it twice; if it said nothing, one is owed.
+        bool alreadyTold = false, checkedAgain = false;
         if (outcome.EndCall && name != ToolDispatcher.EndCall)
         {
             lock (_sync)
             {
                 alreadyTold = _closingToldAt is { } told && asked <= told;
+                checkedAgain = _closingToldAt is { } earlier && asked > earlier;
                 _closingToldAt ??= _responsesStarted;
                 _closingGuidance ??= outcome.Guidance;
             }
@@ -635,6 +644,23 @@ public sealed partial class CallBridge(
         if (alreadyTold)
         {
             return;
+        }
+
+        if (checkedAgain)
+        {
+            lock (_sync)
+            {
+                if (_lastEnded.Index < asked)
+                {
+                    _followUpIfSilent = true; // the turn that asked is still running: decided when it ends
+                    return;
+                }
+
+                if (_lastEnded.Index == asked && _lastEnded.Spoke)
+                {
+                    return;
+                }
+            }
         }
 
         await RequestResponseAsync("""{"type":"response.create"}""", ct);
@@ -686,6 +712,7 @@ public sealed partial class CallBridge(
             bool hangUp, speaking;
             DateTimeOffset quietSince;
             int prompts;
+            var unanswered = false;
             lock (_sync)
             {
                 state = _state;
@@ -693,12 +720,30 @@ public sealed partial class CallBridge(
                     || (_closingSince is { } since && now - since >= ClosingBackstop && now >= _playbackEndsAt);
                 speaking = _responseActive || now < _playbackEndsAt;
                 quietSince = _lastCallerActivity > _playbackEndsAt ? _lastCallerActivity : _playbackEndsAt;
+                quietSince = quietSince > _lastResponseEndedAt ? quietSince : _lastResponseEndedAt;
                 prompts = _silencePrompts;
+
+                // A closed request whose call has gone quiet with no goodbye: the caller did not
+                // answer the offer to repeat, or was never told. The model is told once to finish;
+                // if the line is quiet again after that, the call is ended without it.
+                if (!speaking && !_goodbyeSaid && _closingGuidance is not null
+                    && now - quietSince >= TimeSpan.FromSeconds(voice.ClosingAnswerSeconds))
+                {
+                    unanswered = !_closingRepeated;
+                    hangUp |= _closingRepeated;
+                    _closingRepeated = true;
+                }
             }
 
             if (hangUp)
             {
                 return; // RunAsync hangs up
+            }
+
+            if (unanswered)
+            {
+                await RequestResponseAsync(InstructedResponse(AgentPrompt.ClosingUnanswered), ct);
+                continue;
             }
 
             if (state == RecoveryState.CollectingIdentifier)
@@ -819,8 +864,7 @@ public sealed partial class CallBridge(
     /// <summary>
     /// Releases the next waiting request. Once the call is closing, a response that finished
     /// having said goodbye is the goodbye: nothing more is asked, and the call ends when its audio
-    /// has played, whether or not the model also called end_call. A closed request's result that
-    /// the model answered with something else is given to it once more, so the caller is told.
+    /// has played, whether or not the model also called end_call.
     /// </summary>
     private async Task OnResponseFinishedAsync(bool retryUnconfirmed, bool completed, CancellationToken ct)
     {
@@ -828,9 +872,10 @@ public sealed partial class CallBridge(
         lock (_sync)
         {
             _responseActive = false;
+            _lastResponseEndedAt = time.GetUtcNow();
             var saidGoodbye = completed && _goodbyeInResponse;
-            var calledTool = _toolInResponse;
-            _goodbyeInResponse = _toolInResponse = false;
+            _lastEnded = (_responsesStarted, _spokeInResponse);
+            _goodbyeInResponse = _spokeInResponse = false;
             if (saidGoodbye && _closingSince is not null)
             {
                 _goodbyeSaid = true;
@@ -842,11 +887,13 @@ public sealed partial class CallBridge(
                 return;
             }
 
-            if (completed && !calledTool && !retryUnconfirmed && _pendingResponses.Count == 0 && !_closingRepeated
-                && _closingGuidance is { } guidance && _closingToldAt is { } told && _responsesStarted > told)
+            if (_followUpIfSilent)
             {
-                _closingRepeated = true;
-                _pendingResponses.Enqueue(InstructedResponse(AgentPrompt.BackendUpdate(guidance)));
+                _followUpIfSilent = false;
+                if (!_lastEnded.Spoke)
+                {
+                    _pendingResponses.Enqueue("""{"type":"response.create"}""");
+                }
             }
 
             // A request refused before its response began (for instance, it raced the caller's

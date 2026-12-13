@@ -38,7 +38,12 @@ public sealed class MockOptions
     public string? ResetBaseUrl { get; set; }
 }
 
-public sealed record MockInboxMessage(DateTimeOffset At, string Subject, string Body);
+/// <summary>
+/// One message in the stand-in inbox. <paramref name="Call"/> numbers the account's recoveries in
+/// order. <paramref name="Live"/> is false once the recovery the message belongs to is finished,
+/// cancelled or expired, so a page can set aside what no longer works.
+/// </summary>
+public sealed record MockInboxMessage(DateTimeOffset At, string Subject, string Body, int Call = 1, bool Live = true);
 
 /// <summary>
 /// An in-process stand-in for the interviewer's mock identity issuer, reset backend and inbox,
@@ -61,7 +66,7 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
     private readonly Dictionary<string, Recovery> _recoveries = [];
     private readonly Dictionary<string, Recovery> _byToken = [];
     private readonly Dictionary<string, object> _replies = [];
-    private readonly Dictionary<string, List<MockInboxMessage>> _inbox = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<(MockInboxMessage Message, Recovery Recovery)>> _inbox = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Test hook: called with the operation name before each operation. Throw to simulate a
@@ -93,7 +98,7 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
                 CodeExpiresAt = time.GetUtcNow() + CodeLifetime,
             };
             _recoveries[recovery.Id] = recovery;
-            Deliver(recovery.Account, "Your verification code", $"Your verification code is {recovery.Code}. It expires in 2 minutes.");
+            Deliver(recovery, "Your verification code", $"Your verification code is {recovery.Code}. It expires in 2 minutes.");
             return new StartRecoveryResult(StartRecoveryKind.CodeSent, recovery.Id);
         });
 
@@ -140,7 +145,7 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
             recovery.LinkExpiresAt = time.GetUtcNow() + LinkLifetime;
             _byToken[recovery.LinkToken] = recovery;
             var baseUrl = (options.Value.ResetBaseUrl ?? "http://localhost:5080/reset").TrimEnd('/');
-            Deliver(recovery.Account, "Your password reset link", $"{baseUrl}?token={recovery.LinkToken}");
+            Deliver(recovery, "Your password reset link", $"{baseUrl}?token={recovery.LinkToken}");
             return new LinkResult(LinkKind.Sent);
         });
 
@@ -216,9 +221,31 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
     {
         lock (_gate)
         {
-            return _inbox.TryGetValue(account, out var messages) ? [.. messages] : [];
+            if (!_inbox.TryGetValue(account, out var delivered))
+            {
+                return [];
+            }
+
+            var now = time.GetUtcNow();
+            var calls = new List<Recovery>();
+            var messages = new List<MockInboxMessage>(delivered.Count);
+            foreach (var (message, recovery) in delivered)
+            {
+                if (!calls.Contains(recovery))
+                {
+                    calls.Add(recovery);
+                }
+
+                messages.Add(message with { Call = calls.IndexOf(recovery) + 1, Live = InProgress(recovery, now) });
+            }
+
+            return messages;
         }
     }
+
+    private static bool InProgress(Recovery recovery, DateTimeOffset now) =>
+        !recovery.Cancelled && !recovery.Completed && recovery.WrongSubmissions < MaxWrongSubmissions
+        && (recovery.LinkExpiresAt is { } linkExpires ? now <= linkExpires : recovery.Verified || now <= recovery.CodeExpiresAt);
 
     /// <summary>The synthetic accounts and whether each is locked now.</summary>
     public IReadOnlyList<(string Identifier, bool Locked)> Accounts
@@ -274,14 +301,14 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
         static PolicyViolation Violation(string code, string description) => new(code, description, Guid.NewGuid().ToString("N"));
     }
 
-    private void Deliver(string account, string subject, string body)
+    private void Deliver(Recovery recovery, string subject, string body)
     {
-        if (!_inbox.TryGetValue(account, out var messages))
+        if (!_inbox.TryGetValue(recovery.Account, out var messages))
         {
-            _inbox[account] = messages = [];
+            _inbox[recovery.Account] = messages = [];
         }
 
-        messages.Add(new MockInboxMessage(time.GetUtcNow(), subject, body));
+        messages.Add((new MockInboxMessage(time.GetUtcNow(), subject, body), recovery));
     }
 
     private Task<T> Run<T>(string operation, string? idempotencyKey, Func<T> effect)
@@ -339,10 +366,11 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
 }
 
 /// <summary>In-process stand-in for the mock ticket service: one ticket per idempotency key.</summary>
-public sealed class MockTicketService : ITicketService
+public sealed class MockTicketService(TimeProvider? time = null) : ITicketService
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, (string Reference, TicketRequest Ticket)> _tickets = [];
+    private readonly Dictionary<string, DateTimeOffset> _recordedAt = [];
 
     public Func<Action?>? Fault { get; set; }
 
@@ -357,6 +385,15 @@ public sealed class MockTicketService : ITicketService
         }
     }
 
+    /// <summary>When the ticket with this reference was first recorded, or null if there is none.</summary>
+    public DateTimeOffset? RecordedAt(string reference)
+    {
+        lock (_gate)
+        {
+            return _recordedAt.TryGetValue(reference, out var at) ? at : null;
+        }
+    }
+
     public Task<string> RecordAsync(TicketRequest ticket, string idempotencyKey, CancellationToken ct)
     {
         var afterEffect = Fault?.Invoke();
@@ -367,6 +404,7 @@ public sealed class MockTicketService : ITicketService
             {
                 existing = ($"TKT-{1000 + _tickets.Count + 1}", ticket);
                 _tickets[idempotencyKey] = existing;
+                _recordedAt[existing.Reference] = (time ?? TimeProvider.System).GetUtcNow();
             }
 
             reference = existing.Reference;

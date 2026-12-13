@@ -42,46 +42,82 @@ function showError(error) {
   banner.hidden = !error;
 }
 
-function renderInbox(account, messages) {
-  $('inbox-account').textContent = account || 'no account';
-  $('inbox').dataset.empty = 'No messages yet. One arrives a moment after the agent says a code was sent.';
+// A phone keypad: each letter is the key it is printed on.
+const KEYPAD = { 2: 'ABC', 3: 'DEF', 4: 'GHI', 5: 'JKL', 6: 'MNO', 7: 'PQRS', 8: 'TUV', 9: 'WXYZ' };
 
-  const newestFirst = [...messages].reverse();
-  paint('inbox', [account, newestFirst], () => newestFirst.map((message) => {
-    const mail = el('li', 'mail');
-    mail.append(el('time', null, new Date(message.at).toLocaleTimeString()), el('div', 'subject', message.subject));
-
-    let link = null;
-    try {
-      const url = new URL(message.body);
-      if (url.protocol === 'http:' || url.protocol === 'https:') link = url;
-    } catch {
-      // Not a link: shown as text.
-    }
-
-    mail.append(el('p', link ? 'body link' : 'body', message.body));
-    if (link) {
-      const open = el('a', 'button primary', 'Open the reset form in a new tab');
-      open.href = link.href;
-      open.target = '_blank';
-      open.rel = 'noopener noreferrer';
-      mail.append(open);
-    }
-    return mail;
-  }));
+function keyed(identifier) {
+  return [...identifier.toUpperCase()].map((character) => {
+    if (character >= '0' && character <= '9') return character;
+    const key = Object.keys(KEYPAD).find((digit) => KEYPAD[digit].includes(character));
+    return key || '';
+  }).join('');
 }
 
-function renderTickets(tickets) {
-  $('tickets').dataset.empty = tickets ? 'None yet.' : 'Shown only in a browser that holds the demo key.';
+function mailCard(message, usable) {
+  const mail = el('li', 'mail');
+  mail.append(el('time', null, new Date(message.at).toLocaleTimeString()), el('div', 'subject', message.subject));
+
+  let link = null;
+  try {
+    const url = new URL(message.body);
+    if (url.protocol === 'http:' || url.protocol === 'https:') link = url;
+  } catch {
+    // Not a link: shown as text.
+  }
+
+  mail.append(el('p', link ? 'body link' : 'body', message.body));
+  if (link && usable) {
+    const open = el('a', 'button primary', 'Open the reset form in a new tab');
+    open.href = link.href;
+    open.target = '_blank';
+    open.rel = 'noopener noreferrer';
+    mail.append(open);
+  }
+  return mail;
+}
+
+function ticketCard(ticket) {
+  const card = el('li', 'ticket');
+  if (ticket.at) card.append(el('time', null, new Date(ticket.at).toLocaleTimeString()));
+  card.append(el('span', 'ref', ticket.reference),
+    el('span', `chip ${ticket.outcome === 'Resolved' ? 'ok' : 'closed'}`, ticket.outcome),
+    el('p', null, `Reason: ${ticket.reason}`));
+  if (ticket.receiptId) card.append(el('p', null, `Receipt: ${ticket.receiptId}`));
+  return card;
+}
+
+// What no longer belongs to the call in progress is folded away, so each call starts on a clean page.
+function paintEarlier(id, items, label, build) {
+  $(`${id}-box`).hidden = items.length === 0;
+  $(`${id}-count`).textContent = `${label} (${items.length})`;
+  paint(id, items, () => items.map(build));
+}
+
+// The server says which messages still work. The newest recovery's first message marks where
+// the latest call began: tickets recorded before it belong to earlier calls.
+function renderInbox(account, messages) {
+  $('inbox-account').textContent = account || 'no account';
+  $('keyed').textContent = account ? keyed(account) : '';
+  $('inbox').dataset.empty = 'No messages waiting. One arrives a moment after the agent says a code was sent.';
+
+  const newestFirst = [...messages].reverse();
+  const live = newestFirst.filter((message) => message.live);
+  paint('inbox', [account, live], () => live.map((message) => mailCard(message, true)));
+  paintEarlier('inbox-earlier', newestFirst.filter((message) => !message.live), 'Earlier messages',
+    (message) => mailCard(message, false));
+
+  const latestCall = Math.max(0, ...messages.map((message) => message.call));
+  const began = messages.filter((message) => message.call === latestCall).map((message) => Date.parse(message.at));
+  return began.length ? Math.min(...began) : null;
+}
+
+function renderTickets(tickets, latestCallBegan) {
+  $('tickets').dataset.empty = tickets ? 'None for this call yet.' : 'Shown only in a browser that holds the demo key.';
   const newestFirst = [...(tickets || [])].reverse();
-  paint('tickets', newestFirst, () => newestFirst.map((ticket) => {
-    const card = el('li', 'ticket');
-    card.append(el('span', 'ref', ticket.reference),
-      el('span', `chip ${ticket.outcome === 'Resolved' ? 'ok' : 'closed'}`, ticket.outcome),
-      el('p', null, `Reason: ${ticket.reason}`));
-    if (ticket.receiptId) card.append(el('p', null, `Receipt: ${ticket.receiptId}`));
-    return card;
-  }));
+  const earlier = (ticket) => latestCallBegan !== null && ticket.at && Date.parse(ticket.at) < latestCallBegan;
+  const current = newestFirst.filter((ticket) => !earlier(ticket));
+  paint('tickets', current, () => current.map(ticketCard));
+  paintEarlier('tickets-earlier', newestFirst.filter(earlier), 'Earlier tickets', ticketCard);
 }
 
 function renderAccounts(accounts) {
@@ -101,8 +137,7 @@ async function refresh() {
     account ? read(`/demo/inbox/${encodeURIComponent(account)}/messages`) : [],
   ]);
   renderAccounts(accounts);
-  renderTickets(tickets);
-  renderInbox(account, messages);
+  renderTickets(tickets, renderInbox(account, messages));
 }
 
 function poll() {

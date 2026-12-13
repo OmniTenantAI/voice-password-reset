@@ -22,7 +22,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
     private WebSocket _model = null!;
     private Task _bridge = null!;
     private string _sessionId = null!;
-    private readonly VoiceOptions _voice = new() { ResetPollSeconds = 1, KeypadIdleSeconds = 1 };
+    private readonly VoiceOptions _voice = new() { ResetPollSeconds = 1, KeypadIdleSeconds = 1, ClosingAnswerSeconds = 1 };
 
     public async Task InitializeAsync()
     {
@@ -397,26 +397,67 @@ public sealed class CallBridgeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_closing_result_the_model_talked_past_is_given_to_it_once_more_and_only_once()
+    public async Task A_result_the_model_is_already_telling_the_caller_is_not_asked_for_again_by_its_own_check()
     {
         await TakeTheCallToAConfirmedResetAsync();
 
-        // The model answers the result with something else and stops: the caller has not been told.
+        // The model reads the result and the ticket out, offers to repeat it, and in the same turn
+        // checks for itself. It is waiting for the caller's answer: the check must not make it speak.
         await SendAsync(_model, """{"type":"response.created"}""");
-        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Let me check the status. Please hold on a moment."}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Your password reset is complete. The ticket is T K T 1 0 0 1. Would you like me to repeat it?"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c4","name":"check_reset_status","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose();
+
+        // The caller says no, and the model's answer to that is the goodbye.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Goodbye."}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        await _bridge.WaitAsync(Patience);
+
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
+    public async Task A_model_that_only_checks_when_told_the_result_is_asked_to_speak()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+
+        // Told the result, the model says nothing and makes its own check: the caller is still to be told.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c4","name":"check_reset_status","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        using var answer = await NextFromBridgeAsync(_model, "conversation.item.create");
+        Assert.Contains("confirmed the password reset with a receipt", answer.RootElement.GetProperty("item").GetProperty("output").GetString());
+        using var followUp = await NextFromBridgeAsync(_model, "response.create");
+        Assert.False(followUp.RootElement.TryGetProperty("response", out _));
+    }
+
+    [Fact]
+    public async Task A_closed_call_that_goes_quiet_without_a_goodbye_is_told_once_to_finish()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+
+        // The model offers to repeat the ticket and the caller never answers, or it talked past the
+        // result altogether. Either way the line is quiet and nobody has said goodbye.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Would you like me to repeat that?"}""");
         await SendAsync(_model, """{"type":"response.done"}""");
 
         using var again = await NextFromBridgeAsync(_model, "response.create");
         var instructions = again.RootElement.GetProperty("response").GetProperty("instructions").GetString();
-        Assert.StartsWith("Backend update, not said by the caller", instructions);
-        Assert.Contains("confirmed the password reset with a receipt", instructions);
+        Assert.StartsWith("Backend update, not said by the caller: The caller has not answered.", instructions);
 
-        // It does the same again. It is not asked a third time: the backstop ends the call.
+        // It still does not say goodbye. It is not told a second time: the line stays quiet and the call is ended.
         await SendAsync(_model, """{"type":"response.created"}""");
         await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"One moment."}""");
         await SendAsync(_model, """{"type":"response.done"}""");
+        await _bridge.WaitAsync(Patience);
 
         Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
     }
 
     /// <summary>The whole journey up to the backend's own check seeing the receipt and telling the model.</summary>

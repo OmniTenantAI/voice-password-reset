@@ -13,7 +13,8 @@
   <div class="title">
     <h1>Voice password reset <span>caller's inbox</span></h1>
     <p class="lede">Keep this page open while you are on the phone. It is the stand-in mailbox for the synthetic
-      account: read the verification code to the agent, then open the reset link here. Never say a password on the call.</p>
+      account: read the verification code to the agent or enter it on your phone's keypad, then open the reset link
+      here. Never say a password on the call.</p>
   </div>
   <dl class="build" id="build"></dl>
 </header>
@@ -32,8 +33,15 @@
         <select id="account"></select>
       </div>
     </form>
-    <p class="note spaced">Newest first. A code lasts two minutes and a link ten.</p>
+    <p class="note spaced">Say it one character at a time, or key it in: <span class="keys" id="keyed"></span> then
+      pound. A letter is the key it is printed on. The code can be read aloud or keyed in too.</p>
+    <p class="note spaced">Newest first. A code lasts two minutes and a link ten. Messages that no longer work are
+      set aside when the call is done.</p>
     <ul class="inbox" id="inbox"></ul>
+    <details class="earlier" id="inbox-earlier-box" hidden>
+      <summary id="inbox-earlier-count"></summary>
+      <ul class="inbox" id="inbox-earlier"></ul>
+    </details>
   </section>
 
   <section class="panel" aria-labelledby="tickets-title">
@@ -42,6 +50,10 @@
     </div>
     <p class="note">One ticket is recorded when a recovery closes, with what really happened.</p>
     <ul class="inbox" id="tickets"></ul>
+    <details class="earlier" id="tickets-earlier-box" hidden>
+      <summary id="tickets-earlier-count"></summary>
+      <ul class="inbox" id="tickets-earlier"></ul>
+    </details>
 
     <h3>Stand-in accounts</h3>
     <ul class="accounts" id="accounts"></ul>

@@ -123,7 +123,11 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
             _ => "This request is closed." + ticket,
         };
 
-        return new ToolOutcome(StatusFor(session.State), text + " Then say goodbye once and call end_call. Say nothing after the goodbye.", EndCall: true);
+        var ending = session.TicketReference is { } quoted && IsQuotable(quoted)
+            ? " Read that ticket reference to the caller one character at a time, then ask: would you like me to repeat that? Then stop and wait for their answer."
+                + " When they have answered, repeat the reference if they asked for it, then say the word goodbye and call end_call. Say nothing after the goodbye."
+            : " Then say goodbye once and call end_call. Say nothing after the goodbye.";
+        return new ToolOutcome(StatusFor(session.State), text + ending, EndCall: true);
     }
 
     private static string StatusFor(RecoveryState state) => state switch

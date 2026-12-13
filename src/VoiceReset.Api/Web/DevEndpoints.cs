@@ -28,7 +28,7 @@ public static class DevEndpoints
             enterprise.Accounts.Select(account => new { account.Identifier, account.Locked }));
 
         dev.MapGet("/tickets", (MockTicketService tickets) =>
-            tickets.Tickets.Select(t => new { t.Reference, t.Ticket.SessionId, Outcome = t.Ticket.Outcome.ToString(), t.Ticket.Reason, t.Ticket.ReceiptId }));
+            tickets.Tickets.Select(t => new { t.Reference, t.Ticket.SessionId, Outcome = t.Ticket.Outcome.ToString(), t.Ticket.Reason, t.Ticket.ReceiptId, At = tickets.RecordedAt(t.Reference) }));
 
         // The tool surface exactly as the model is given it.
         dev.MapGet("/tools", () => ToolDispatcher.Tools);

@@ -49,6 +49,9 @@ public sealed class VoiceOptions
     /// <summary>Seconds without a key press after which a partly keyed code is discarded.</summary>
     public int KeypadIdleSeconds { get; set; } = 5;
 
+    /// <summary>How long a closed call may stay quiet without a goodbye before the agent is told to end it.</summary>
+    public int ClosingAnswerSeconds { get; set; } = 8;
+
     /// <summary>Longest a call may last. At the limit the agent says so and the call is ended.</summary>
     public int MaxCallSeconds { get; set; } = 1500;
 

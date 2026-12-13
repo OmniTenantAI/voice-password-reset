@@ -173,3 +173,10 @@ label { display: block; font-size: 13px; font-weight: 550; margin-bottom: .25rem
 .narrow { max-width: 34rem; margin-top: 1.25rem; }
 .spaced { margin-top: .9rem; }
 .note a { color: var(--accent); }
+
+/* The caller's inbox: what belongs to earlier calls is folded away. */
+.earlier { margin-top: .9rem; }
+.earlier summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+.earlier .inbox { margin-top: .6rem; opacity: .7; }
+.ticket time { float: right; color: var(--muted); font-size: 12.5px; }
+.keys { font-family: ui-monospace, Consolas, monospace; color: var(--text); letter-spacing: .08em; }
