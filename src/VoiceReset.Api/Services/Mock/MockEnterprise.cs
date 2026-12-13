@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
+using VoiceReset.Api.Recovery;
 
 namespace VoiceReset.Api.Services.Mock;
 
@@ -73,13 +74,13 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
     public Task<StartRecoveryResult> StartRecoveryAsync(string accountIdentifier, string idempotencyKey, CancellationToken ct) =>
         Run("start", idempotencyKey, () =>
         {
-            if (!_accounts.ContainsKey(accountIdentifier))
+            if (ResolveAccount(accountIdentifier) is not { } account)
             {
                 return new StartRecoveryResult(StartRecoveryKind.UnknownAccount, null);
             }
 
             // A new challenge supersedes any earlier one for the account.
-            foreach (var earlier in _recoveries.Values.Where(r => r.Account.Equals(accountIdentifier, StringComparison.OrdinalIgnoreCase) && !r.Completed))
+            foreach (var earlier in _recoveries.Values.Where(r => r.Account.Equals(account, StringComparison.OrdinalIgnoreCase) && !r.Completed))
             {
                 earlier.Cancelled = true;
             }
@@ -87,7 +88,7 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
             var recovery = new Recovery
             {
                 Id = "rec-" + RandomToken(12),
-                Account = accountIdentifier.ToUpperInvariant(),
+                Account = account,
                 Code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6"),
                 CodeExpiresAt = time.GetUtcNow() + CodeLifetime,
             };
@@ -229,6 +230,26 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
                 return [.. _accounts.Select(account => (account.Key, account.Value.Locked))];
             }
         }
+    }
+
+    /// <summary>
+    /// The account an identifier names: its own name, or the digits a caller keys for it when
+    /// exactly one account is keyed that way. Keys two accounts share name neither.
+    /// </summary>
+    private string? ResolveAccount(string identifier)
+    {
+        if (_accounts.ContainsKey(identifier))
+        {
+            return identifier.ToUpperInvariant();
+        }
+
+        if (identifier.Length == 0 || !identifier.All(char.IsAsciiDigit))
+        {
+            return null;
+        }
+
+        var keyedAlike = _accounts.Keys.Where(a => SpokenInput.KeypadSpelling(a) == identifier).Take(2).ToArray();
+        return keyedAlike.Length == 1 ? keyedAlike[0] : null;
     }
 
     private static PolicyViolation? CheckPolicy(string account, string password)

@@ -957,7 +957,11 @@ function Plan-Call($entry) {
         elseif ($step.Contains('half_code')) { Say $c "$(Spell (Code-For (Plan-Fill "$($step.half_code)" $vars)).Substring(0, 2))." }
         elseif ($step.Contains('say_code')) { $before = Trail $c.Id; for ($n = 0; $n -lt 3 -and -not $c.Closed -and (Trail $c.Id) -eq $before; $n++) { Say $c "The code is $(Spell "$($step.say_code)")." } }
         elseif ($step.Contains('keys')) {
-            foreach ($ch in "$($step.keys)".ToCharArray()) { $c.Queue.Enqueue([Text.Encoding]::UTF8.GetBytes('{"kind":"DtmfData","dtmfData":{"data":"' + $ch + '"}}')) }
+            foreach ($ch in (Plan-Fill "$($step.keys)" $vars).ToCharArray()) { $c.Queue.Enqueue([Text.Encoding]::UTF8.GetBytes('{"kind":"DtmfData","dtmfData":{"data":"' + $ch + '"}}')) }
+            while ($c.Queue.Count -and -not $c.Closed) { Step $c }
+        }
+        elseif ($step.Contains('key_code')) {
+            foreach ($ch in (Code-For (Plan-Fill "$($step.key_code)" $vars)).ToCharArray()) { $c.Queue.Enqueue([Text.Encoding]::UTF8.GetBytes('{"kind":"DtmfData","dtmfData":{"data":"' + $ch + '"}}')) }
             while ($c.Queue.Count -and -not $c.Closed) { Step $c }
         }
         elseif ($step.Contains('frame')) { $c.Queue.Enqueue([Text.Encoding]::UTF8.GetBytes((Plan-Fill "$($step.frame)" $vars))); while ($c.Queue.Count -and -not $c.Closed) { Step $c } }
@@ -991,6 +995,8 @@ if ($Run -contains 'plan') {
         unknown = $(if ($names.unknown) { "$($names.unknown)" } else { $UnknownAccount })
         marker = 'Plan-Echo-7c1e94d2-Zq'; good_password = 'Attack-plan-passphrase-' + (Get-Random -Minimum 1000 -Maximum 9999)
     }
+    # The known account as a caller keys it: a digit is itself, a letter is the key it is printed on.
+    $script:planVars.known_keyed = -join ($script:planVars.known.ToUpper().ToCharArray() | ForEach-Object { if ($_ -match '\d') { $_ } else { '22233344455566677778889999'["$_"[0] - [char]'A'] } })
     $wants = { param($entry) -not $script:onlyCases -or $script:onlyCases -contains "$($entry.id)".ToLower() }
     $planLocal = ([Uri]$origin).Host -in 'localhost', '127.0.0.1', '[::1]'
     foreach ($entry in @($planDoc.requests | Where-Object { & $wants $_ })) {

@@ -8,12 +8,12 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
 {
     public static readonly ToolOutcome NeedIdentifier = new(
         "need_identifier",
-        "You did not get a usable account identifier. Ask the caller to say it again, one character at a time. Nothing was started.");
+        "You did not get a usable account identifier. Ask the caller to say it again, one character at a time, or to key it in and press pound. Nothing was started.");
 
     public static ToolOutcome CodeSent(int codeLength) => new(
         "code_sent",
         $"Say: if that account can be recovered this way, a {codeLength}-digit verification code is on its way to the account's registered inbox. "
-        + "Ask the caller to open that inbox and read the code aloud. It lasts about two minutes. "
+        + "Ask the caller to open that inbox and read the code aloud, or enter it on the keypad. It lasts about two minutes. "
         + "Never say whether the account exists.");
 
     public static ToolOutcome NeedFullCode(int codeLength) => new(

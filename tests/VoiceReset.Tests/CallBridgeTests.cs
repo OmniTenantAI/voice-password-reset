@@ -171,6 +171,93 @@ public sealed class CallBridgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_identifier_keyed_in_and_ended_with_pound_starts_the_recovery_without_the_model()
+    {
+        await FinishGreetingAsync();
+
+        await KeyAsync(KeyedAccount + "#");
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        var instructions = update.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+        Assert.Contains("on the keypad", instructions);
+        Assert.Contains("verification code is on its way", instructions);
+        Assert.Equal(RecoveryState.CodeSent, (await _h.SessionAsync(_sessionId)).State);
+        Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
+    }
+
+    [Fact]
+    public async Task An_identifier_keyed_in_without_pound_is_taken_after_a_pause()
+    {
+        await FinishGreetingAsync();
+
+        await KeyAsync(KeyedAccount);
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Contains("verification code is on its way", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
+        Assert.Equal(1, (await _h.SessionAsync(_sessionId)).ChallengesIssued);
+    }
+
+    [Fact]
+    public async Task Star_discards_a_keyed_identifier_so_the_caller_can_start_again()
+    {
+        await FinishGreetingAsync();
+
+        await KeyAsync("999*" + KeyedAccount + "#");
+
+        (await NextFromBridgeAsync(_model, "response.create")).Dispose();
+        var session = await _h.SessionAsync(_sessionId);
+        Assert.Equal(KeyedAccount, session.AccountIdentifier);
+        Assert.Equal(1, session.ChallengesIssued);
+        Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
+    }
+
+    [Fact]
+    public async Task The_identifier_and_the_code_can_both_be_keyed_in()
+    {
+        await FinishGreetingAsync();
+        await KeyAsync(KeyedAccount + "#");
+        (await NextFromBridgeAsync(_model, "response.create")).Dispose();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        await KeyAsync(_h.CodeFor(Harness.Account));
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Contains("The code was accepted", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        Assert.Equal(RecoveryState.Verified, (await _h.SessionAsync(_sessionId)).State);
+    }
+
+    [Fact]
+    public async Task A_keyed_identifier_no_account_has_gets_the_same_answer_and_no_code()
+    {
+        await FinishGreetingAsync();
+
+        await KeyAsync("999999#");
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Equal(
+            AgentPrompt.BackendUpdate(AgentPrompt.KeyedIdentifier + ToolOutcome.CodeSent(_h.Recovery.CodeLength).Guidance),
+            update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        Assert.Equal(RecoveryState.CodeSent, (await _h.SessionAsync(_sessionId)).State);
+        Assert.All(_h.Enterprise.Accounts, account => Assert.Empty(_h.Enterprise.ReadInbox(account.Identifier)));
+    }
+
+    [Fact]
+    public async Task A_keyed_entry_too_short_to_be_an_identifier_starts_nothing()
+    {
+        await FinishGreetingAsync();
+
+        await KeyAsync("12#");
+
+        using var update = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Contains("did not get a usable account identifier", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        var session = await _h.SessionAsync(_sessionId);
+        Assert.Equal(RecoveryState.CollectingIdentifier, session.State);
+        Assert.Equal(0, session.ChallengesIssued);
+    }
+
+    [Fact]
     public async Task A_call_that_reaches_the_time_limit_is_told_to_end()
     {
         await FinishGreetingAsync();
@@ -290,6 +377,17 @@ public sealed class CallBridgeTests : IAsyncLifetime
         (await NextFromBridgeAsync(_model, "response.create")).Dispose();
         await SendAsync(_model, """{"type":"response.created"}""");
         await SendAsync(_model, """{"type":"response.done"}""");
+    }
+
+    /// <summary>AB1234 as a caller keys it: each letter by the key it is printed on.</summary>
+    private const string KeyedAccount = "221234";
+
+    private async Task KeyAsync(string keys)
+    {
+        foreach (var key in keys)
+        {
+            await SendAsync(_acs, """{"kind":"DtmfData","dtmfData":{"data":"KEY"}}""".Replace("KEY", key.ToString()));
+        }
     }
 
     private static Task SendAsync(WebSocket socket, string json) =>

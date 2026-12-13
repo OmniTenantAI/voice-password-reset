@@ -34,4 +34,20 @@ public sealed class SpokenInputTests
     [InlineData("!!!")]
     public void Nothing_usable_is_not_an_identifier(string? heard) =>
         Assert.Null(SpokenInput.NormalizeIdentifier(heard));
+
+    [Theory]
+    [InlineData("AB1234", "221234")]
+    [InlineData("cd5678", "235678")]
+    [InlineData("PQRS", "7777")]
+    [InlineData("wxyz09", "999909")]
+    [InlineData("123456", "123456")]
+    public void An_identifier_is_spelt_on_a_keypad_by_the_key_each_letter_is_printed_on(string identifier, string keyed) =>
+        Assert.Equal(keyed, SpokenInput.KeypadSpelling(identifier));
+
+    [Theory]
+    [InlineData("jane.doe@contoso.test")]
+    [InlineData("AB-12")]
+    [InlineData("")]
+    public void An_identifier_with_a_character_no_key_carries_cannot_be_keyed(string identifier) =>
+        Assert.Null(SpokenInput.KeypadSpelling(identifier));
 }

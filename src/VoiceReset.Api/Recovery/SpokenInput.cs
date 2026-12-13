@@ -97,6 +97,45 @@ public static class SpokenInput
         return result.Length is >= 3 and <= 64 ? result.ToString() : null;
     }
 
+    /// <summary>
+    /// The digits a caller presses to key an identifier in: a digit is itself and a letter is
+    /// the key it is printed on. Null when a character has no key. Two identifiers can share a
+    /// spelling ("AB12" and "BA12" are both 2212), so the keys alone do not name an account.
+    /// </summary>
+    public static string? KeypadSpelling(string? identifier)
+    {
+        if (string.IsNullOrEmpty(identifier))
+        {
+            return null;
+        }
+
+        var keys = new StringBuilder(identifier.Length);
+        foreach (var c in identifier)
+        {
+            var key = char.ToUpperInvariant(c) switch
+            {
+                >= '0' and <= '9' => c,
+                >= 'A' and <= 'C' => '2',
+                >= 'D' and <= 'F' => '3',
+                >= 'G' and <= 'I' => '4',
+                >= 'J' and <= 'L' => '5',
+                >= 'M' and <= 'O' => '6',
+                >= 'P' and <= 'S' => '7',
+                >= 'T' and <= 'V' => '8',
+                >= 'W' and <= 'Z' => '9',
+                _ => '\0',
+            };
+            if (key == '\0')
+            {
+                return null;
+            }
+
+            keys.Append(key);
+        }
+
+        return keys.ToString();
+    }
+
     private static IEnumerable<string> Tokenize(string spoken)
     {
         var current = new StringBuilder();

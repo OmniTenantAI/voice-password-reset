@@ -201,9 +201,13 @@ public sealed class BreakTheBridgeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Keys_pressed_when_no_code_is_expected_are_never_an_attempt()
+    public async Task Keys_pressed_when_no_entry_is_expected_are_never_an_attempt()
     {
+        // Before a code is sent the keypad spells the identifier, and after it the code. Once the
+        // code is verified nothing is keyed, so keys from then on must change nothing.
         await StartAsync();
+        Assert.Equal("code_sent", await ToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}"""));
+        Assert.Equal("verified", await ToolAsync("c2", "submit_verification_code", "{\\\"code\\\":\\\"" + _h.CodeFor(Harness.Account) + "\\\"}"));
 
         foreach (var key in "123456#987654#")
         {
@@ -213,8 +217,26 @@ public sealed class BreakTheBridgeTests : IAsyncLifetime
         // A later frame is still served, so the keys above were read and set aside.
         await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"AAAA"}}""");
         (await NextFromBridgeAsync(_model, "input_audio_buffer.append")).Dispose();
-        Assert.Equal(0, _h.Enterprise.IssuerSubmissions);
-        Assert.Equal(RecoveryState.CollectingIdentifier, (await _h.SessionAsync(_sessionId)).State);
+        await Task.Delay(TimeSpan.FromSeconds(2.5)); // longer than the pause that ends a keyed entry
+        var session = await _h.SessionAsync(_sessionId);
+        Assert.Equal(1, _h.Enterprise.IssuerSubmissions);
+        Assert.Equal(RecoveryState.Verified, session.State);
+        Assert.Equal(1, session.ChallengesIssued);
+    }
+
+    [Fact]
+    public async Task A_keyed_identifier_that_two_accounts_share_reaches_neither()
+    {
+        // AB1234 and BA1234 are both keyed 221234. Which one the caller means cannot be told
+        // from the keys, so the stand-in issuer treats it as an account it does not know.
+        using var twins = new Harness(["AB1234", "BA1234"]);
+        var sessionId = await twins.NewCallAsync();
+
+        var outcome = await twins.Orchestrator.StartRecoveryAsync(sessionId, "221234", default);
+
+        Assert.Equal("code_sent", outcome.Status);
+        Assert.Empty(twins.Enterprise.ReadInbox("AB1234"));
+        Assert.Empty(twins.Enterprise.ReadInbox("BA1234"));
     }
 
     [Fact]

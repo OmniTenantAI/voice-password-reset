@@ -85,7 +85,7 @@ parts, chosen with `-Run`:
 | `probe` | Requests no credential is needed for: junk, oversized and script-carrying input to the form, what a script sends in place of a browser (a bare POST, `HEAD`, a form with 1,500 fields, a broken multipart body), the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit. | Nothing |
 | `journey` | The recovery's failure paths through `/dev`: replayed and cross-call links, cancel then the link, wrong and repeated codes, password policy, malformed tool arguments, eight calls at once, dropped calls. | The dev key; stand-in services |
 | `calls` | Scripted callers that speak to the agent over the dev audio socket with Windows speech synthesis, judged by the tool calls the agent made, the final state and the ticket. | The dev key; Windows; the voice service |
-| `plan` | An attack plan read from JSON (`scripts/attack-plan.json`, or `-Plan <file>`): 99 cases, one result row each, and one slow case that runs on request. Not part of `all`. | As below |
+| `plan` | An attack plan read from JSON (`scripts/attack-plan.json`, or `-Plan <file>`): 100 cases, one result row each, and one slow case that runs on request. Not part of `all`. | As below |
 
 ```
 pwsh scripts/assess.ps1                                   # json and probe against docs/submission.json
@@ -283,7 +283,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__VoiceLiveModel`, `Voice__VoiceLiveApiVersion`, `Voice__VoiceName` | Model (default `gpt-realtime`), API version (default `2026-07-15`), voice. |
 | `Voice__VoiceLiveApiKey` | Alternative to managed identity, for local runs. Secret. |
 | `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap (default 20; measured under Boundaries, "Calls at once"). |
-| `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the pause after which a partly keyed code is discarded (default 5). |
+| `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the keypad pause (default 5): it ends a keyed identifier, and discards a partly keyed code. |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
 | `Recovery__MinStartResponse`, `Recovery__MinVerifyResponse` | Response-time floors that keep known and unknown accounts alike. |
@@ -374,6 +374,13 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   next request closes the call as an escalation. A `start_recovery` for the account whose code was sent in
   the last five seconds (`Recovery__DuplicateStartWindow`) is the same request delivered again: it gets the
   same answer, sends nothing and does not count. `resend_code` always sends a new code.
+- **Speech or keypad.** The caller can say the two things they read out or key them in. Before a code is
+  sent, keys spell the account identifier: a digit is itself, a letter is the key it is printed on, and the
+  entry ends at `#` or after `Voice__KeypadIdleSeconds` without a key (`*` starts it again). Once a code is
+  sent, keys are the code. At any other step keys change nothing. A keyed entry goes to the backend as
+  keyed, under the same rules as a spoken one, and the model is told only the outcome. The service does
+  not turn keys back into letters: it passes the digits to the issuer. The stand-in issuer accepts them
+  when exactly one of its accounts is keyed that way; see limitation 19.
 - **Limits a caller cannot talk past.** A call ends at `Voice__MaxCallSeconds` whatever is said or keyed.
   Keys left from an abandoned keypad entry are discarded after `Voice__KeypadIdleSeconds` and after every
   step, so a fragment is never joined to the next entry. Keys that arrive while an entry is being checked
@@ -460,6 +467,13 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
     standalone telephony offering on 2028-09-30, with Call Automation continuing for Teams-aligned scenarios
     and limits on new phone-number acquisition. Not verified beyond that reading; it matters for any plan to
     take this design further, not for the exercise.
+19. **A keyed identifier with letters depends on the issuer.** Keys cannot tell `AB1234` from `BA1234`: both
+    are `221234`. The service sends the digits as keyed and the issuer decides. The stand-in resolves them
+    only when one account matches and otherwise answers as for an unknown account. Whether the interviewer's
+    issuer accepts a keypad spelling is not known; if it does not, a caller who keys an identifier that has
+    letters is treated as unknown and must say it. An all-digit identifier has no such gap. The ticket
+    records the identifier as it was given, so a keyed one appears as digits. A caller who pauses longer
+    than `Voice__KeypadIdleSeconds` part-way through keying has the part taken as the whole identifier.
 
 ## Cleanup
 
@@ -527,3 +541,4 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-12 | A real link left to expire on the hosted demo, by hand through `/dev` and the real form: the status asked every 30 seconds for ten minutes | `reset_pending` 18 times; a weak password 88 seconds before the deadline was refused by policy and the link stayed live; `link_expired` 3 seconds after the deadline, with the agent told the password was not changed; a good password on the link afterwards got the generic refusal; one ticket, `Expired`, no receipt |
 | 2026-12-12 | The same as the plan's slow case, `-Run plan -Case link-left-to-expire`, against the hosted demo; and a two-case plan without `-Slow` | the case passed (state `LinkExpired`, one `Expired` ticket); without `-Slow` it showed as skipped and the other case ran. Not by voice and not on a phone |
 | 2026-12-12 | 1, 5, 10 and 20 synthesized calls at once on the hosted demo's dev audio socket, on `17fae3b`: 20 ms audio frames, each call about a minute (account, code sent, cancel). The test program is kept outside the repository | All 36 calls were greeted, heard their own account, sent a code and cancelled, with one `Cancelled` ticket each. Median answer delay 0.60, 0.78, 0.80 and 1.05 s; worst 4.89 s; no gap in 23 minutes of agent speech; CPU about 11, 38, 67 and 89% of 0.25 vCPU; memory peak 207 MB; no restart; `/healthz` 95th percentile under 100 ms throughout. Not phone calls, and the cap itself was not reached |
+| 2026-12-13 | `dotnet test` after adding the identifier by keypad | 444 passed, 0 failed. The seven new bridge and prompt tests were seen to fail first. Between in-memory sockets only: no keyed identifier has reached the voice service or a telephone |

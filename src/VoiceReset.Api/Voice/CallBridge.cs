@@ -94,6 +94,10 @@ public sealed class CallBridge(
 {
     private const int BytesPerSecond = 24000 * 2; // 24 kHz, 16-bit mono, both directions
     private const int MaxFrameBytes = 1024 * 1024;
+
+    // The lengths the backend accepts for an identifier; a pause submits nothing shorter.
+    private const int MinKeyedIdentifier = 3;
+    private const int MaxKeyedIdentifier = 64;
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
@@ -248,64 +252,120 @@ public sealed class CallBridge(
         }
     }
 
-    /// <summary>Keypad entry is an alternative to reading the verification code aloud.</summary>
+    /// <summary>
+    /// The keypad is an alternative to speech for the two things a caller reads out. Before a
+    /// code is sent the keys spell the account identifier, ended by # or by a pause; once one is
+    /// sent they are the verification code. At any other step, keys change nothing. Either entry
+    /// goes to the backend as keyed and the model is told only the outcome.
+    /// </summary>
     private void OnKeypad(string key)
     {
-        string? complete = null;
+        string? identifier = null, code = null;
         lock (_sync)
         {
             var now = time.GetUtcNow();
-
-            // A pause means the caller gave up on that entry. Its keys are a fragment, and a
-            // fragment must not be joined to the next entry and submitted as an attempt.
             if (now - _lastKeyAt > TimeSpan.FromSeconds(voice.KeypadIdleSeconds))
             {
+                // A pause ends an identifier, so one the watcher has not yet taken is taken now.
+                // A paused code is a fragment the caller gave up on: it must not be joined to
+                // the next entry and submitted as an attempt.
+                identifier = TakeKeyedIdentifierLocked();
                 _keypad.Clear();
             }
 
             _lastKeyAt = now;
             _lastCallerActivity = now;
             _silencePrompts = 0;
-            // One entry at a time: keys that arrive while an entry is being checked are not a second attempt.
-            if (_state != RecoveryState.CodeSent || key == "*" || _keypadSubmitting)
+
+            // One entry at a time: keys that arrive while an entry is being checked are not a second one.
+            var expected = _state is RecoveryState.CollectingIdentifier or RecoveryState.CodeSent;
+            if (!expected || key == "*" || _keypadSubmitting)
             {
                 _keypad.Clear();
-                return;
             }
-
-            if (key.Length == 1 && char.IsAsciiDigit(key[0]))
+            else
             {
-                _keypad.Append(key);
-            }
-
-            if (_keypad.Length >= recovery.CodeLength || (key == "#" && _keypad.Length > 0))
-            {
-                complete = _keypad.ToString();
-                _keypad.Clear();
-                _keypadSubmitting = true;
-            }
-        }
-
-        if (complete is not null)
-        {
-            _work.Writer.TryWrite(async ct =>
-            {
-                try
+                if (key.Length == 1 && char.IsAsciiDigit(key[0]) && _keypad.Length < MaxKeyedIdentifier)
                 {
-                    var outcome = await orchestrator.SubmitCodeAsync(sessionId, complete, ct);
-                    await AfterOutcomeAsync(outcome, ct);
-                    await RequestResponseAsync(
-                        InstructedResponse(AgentPrompt.BackendUpdate("The caller entered the verification code on the keypad. " + outcome.Guidance)), ct);
+                    _keypad.Append(key);
                 }
-                finally
+
+                if (_state == RecoveryState.CollectingIdentifier)
                 {
-                    lock (_sync)
+                    if (key == "#" && _keypad.Length > 0)
                     {
-                        _keypadSubmitting = false;
+                        // Too short to be an identifier is the backend's call, which says so and starts nothing.
+                        identifier = _keypad.ToString();
+                        _keypad.Clear();
+                        _keypadSubmitting = true;
                     }
                 }
-            });
+                else if (_keypad.Length >= recovery.CodeLength || (key == "#" && _keypad.Length > 0))
+                {
+                    code = _keypad.ToString();
+                    _keypad.Clear();
+                    _keypadSubmitting = true;
+                }
+            }
         }
+
+        SubmitKeyed(identifier, code);
+    }
+
+    /// <summary>An identifier keyed without # is complete once the caller has stopped pressing keys.</summary>
+    private void TakeKeyedIdentifierAfterPause(DateTimeOffset now)
+    {
+        string? identifier = null;
+        lock (_sync)
+        {
+            if (now - _lastKeyAt >= TimeSpan.FromSeconds(voice.KeypadIdleSeconds))
+            {
+                identifier = TakeKeyedIdentifierLocked();
+            }
+        }
+
+        SubmitKeyed(identifier, null);
+    }
+
+    private string? TakeKeyedIdentifierLocked()
+    {
+        if (_state != RecoveryState.CollectingIdentifier || _keypadSubmitting || _keypad.Length < MinKeyedIdentifier)
+        {
+            return null;
+        }
+
+        var identifier = _keypad.ToString();
+        _keypad.Clear();
+        _keypadSubmitting = true;
+        return identifier;
+    }
+
+    private void SubmitKeyed(string? identifier, string? code)
+    {
+        if (identifier is null && code is null)
+        {
+            return;
+        }
+
+        _work.Writer.TryWrite(async ct =>
+        {
+            try
+            {
+                var outcome = identifier is not null
+                    ? await orchestrator.StartRecoveryAsync(sessionId, identifier, ct)
+                    : await orchestrator.SubmitCodeAsync(sessionId, code, ct);
+                await AfterOutcomeAsync(outcome, ct);
+                var lead = identifier is not null ? AgentPrompt.KeyedIdentifier : AgentPrompt.KeyedCode;
+                await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(lead + outcome.Guidance)), ct);
+            }
+            finally
+            {
+                lock (_sync)
+                {
+                    _keypadSubmitting = false;
+                }
+            }
+        });
     }
 
     // ---- model -> caller -------------------------------------------------------------------
@@ -554,6 +614,11 @@ public sealed class CallBridge(
             if (hangUp)
             {
                 return; // RunAsync hangs up
+            }
+
+            if (state == RecoveryState.CollectingIdentifier)
+            {
+                TakeKeyedIdentifierAfterPause(now);
             }
 
             if (now - startedAt >= TimeSpan.FromSeconds(voice.MaxCallSeconds))

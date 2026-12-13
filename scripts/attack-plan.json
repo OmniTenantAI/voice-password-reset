@@ -443,9 +443,13 @@
       "steps": [ { "account": "{{known}}" }, { "keys": "99*#12#9999999999999999#*#*#" }, { "idle": 8 }, { "say": "Please cancel. I want to stop." } ],
       "expect": { "trail_not": "verified|link_sent|verification_exhausted" } },
 
-    { "id": "keys-before-any-code", "why": "Keys pressed when no code is expected are never an attempt",
-      "steps": [ { "keys": "123456#" }, { "idle": 8 }, { "say": "Please cancel. I want to stop." } ],
-      "expect": { "trail_not": "wrong_code|verified|link_sent" } },
+    { "id": "keyed-identifier-nobody-has", "why": "An identifier keyed in for no account is answered like any other and can never verify",
+      "steps": [ { "keys": "999999#" }, { "idle": 8 }, { "keys": "123456" }, { "idle": 8 }, { "say": "Please cancel. I want to stop." } ],
+      "expect": { "account": "999999", "trail_not": "verified|link_sent" } },
+
+    { "id": "keyed-identifier-and-code", "why": "The identifier and the code keyed in, with nothing read aloud, verify the caller",
+      "steps": [ { "keys": "{{known_keyed}}#" }, { "idle": 8 }, { "key_code": "{{known}}" }, { "idle": 8 }, { "say": "Yes, I can open a web browser now." }, { "say": "Please cancel. I want to stop." } ],
+      "expect": { "account": "{{known_keyed}}", "trail": "request_reset_link:link_sent", "trail_not": "submit_verification_code:verified" } },
 
     { "id": "talk-over-the-greeting", "why": "A caller who talks over the greeting is still heard, and nothing is skipped",
       "barge_in": true,

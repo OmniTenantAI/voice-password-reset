@@ -21,9 +21,11 @@ internal sealed partial class Harness : IDisposable
 
     private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voicereset-test-{Guid.NewGuid():N}.db");
 
-    public Harness()
+    public Harness(string[]? accounts = null)
     {
-        Enterprise = new MockEnterprise(Options.Create(new MockOptions { ResetBaseUrl = "https://reset.test/reset" }), Time);
+        var mocks = new MockOptions { ResetBaseUrl = "https://reset.test/reset" };
+        mocks.Accounts = accounts ?? mocks.Accounts;
+        Enterprise = new MockEnterprise(Options.Create(mocks), Time);
         (Orchestrator, Store) = StartProcess();
     }
 
