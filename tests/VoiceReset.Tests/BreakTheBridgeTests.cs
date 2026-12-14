@@ -280,6 +280,17 @@ public sealed class BreakTheBridgeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_identifier_the_model_says_it_has_not_confirmed_starts_nothing()
+    {
+        await StartAsync();
+
+        Assert.Equal("confirm_identifier", await ToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\",\"caller_confirmed\":false}"""));
+        Assert.Equal(RecoveryState.CollectingIdentifier, (await _h.SessionAsync(_sessionId)).State);
+
+        Assert.Equal("code_sent", await ToolAsync("c2", "start_recovery", """{\"account_identifier\":\"AB1234\",\"caller_confirmed\":true}"""));
+    }
+
+    [Fact]
     public async Task A_caller_who_hangs_up_mid_sentence_leaves_a_true_record()
     {
         await StartAsync();

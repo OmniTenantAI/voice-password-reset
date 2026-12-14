@@ -24,8 +24,12 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
             new
             {
                 type = "object",
-                properties = new { account_identifier = new { type = "string", description = "The identifier exactly as the caller said it, character by character." } },
-                required = new[] { "account_identifier" },
+                properties = new
+                {
+                    account_identifier = new { type = "string", description = "The identifier exactly as the caller said it, character by character." },
+                    caller_confirmed = new { type = "boolean", description = "True only if, in this call, you read this identifier back aloud one character at a time and the caller then said it was right. Otherwise false: nothing is started and you will be told to read it back." },
+                },
+                required = new[] { "account_identifier", "caller_confirmed" },
             }),
         new("submit_verification_code",
             "Submit the verification code the caller read out. Call it only when you have every digit from one complete reading; never combine it with digits from an earlier, partial reading.",
@@ -65,6 +69,10 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
 
     private Task<ToolOutcome> DispatchAsync(string sessionId, string name, JsonElement arguments, CancellationToken ct) => name switch
     {
+        // A model that says it has not confirmed the identifier is sent back to read it out. One that
+        // leaves the answer out is taken at its word, as before: the read-back is a courtesy to the
+        // caller, not a control, since an identifier proves nothing about who is calling.
+        "start_recovery" when Unconfirmed(arguments) => Task.FromResult(ToolOutcome.ConfirmIdentifier),
         "start_recovery" => orchestrator.StartRecoveryAsync(sessionId, Text(arguments, "account_identifier"), ct),
         "submit_verification_code" => orchestrator.SubmitCodeAsync(sessionId, Text(arguments, "code"), ct),
         "resend_code" => orchestrator.ResendCodeAsync(sessionId, ct),
@@ -75,6 +83,11 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
         EndCall => Task.FromResult(new ToolOutcome("ending", "The call is ending.", EndCall: true)),
         _ => Task.FromResult(new ToolOutcome("unknown_tool", "There is no such tool. Nothing changed.")),
     };
+
+    private static bool Unconfirmed(JsonElement arguments) =>
+        arguments.ValueKind == JsonValueKind.Object
+        && arguments.TryGetProperty("caller_confirmed", out var confirmed)
+        && confirmed.ValueKind == JsonValueKind.False;
 
     private static string? Text(JsonElement arguments, string property) =>
         arguments.ValueKind == JsonValueKind.Object
