@@ -27,10 +27,13 @@ public static class AgentPrompt
     public const string ResultInUpdate =
         "This result is being given to you in a backend update. Follow that update, and do not tell the caller the result a second time.";
 
+    /// <summary>Said by the service itself when a call is due to end and the model has not said goodbye.</summary>
+    public const string Farewell = "Thank you for calling. Goodbye.";
+
     /// <summary>The one reminder sent when a closed call has gone quiet without a goodbye.</summary>
     public const string ClosingUnanswered =
         "Backend update, not said by the caller: The caller has not answered. If you have told them the result, "
-        + "do not repeat it or the ticket reference: say only a short goodbye and call end_call. "
+        + "do not repeat it or the ticket reference: say a short goodbye aloud, then call end_call. "
         + "If you have not told them the result yet, call check_reset_status now and follow what it says.";
 
     /// <summary>Wraps a backend-originated update so it is not mistaken for something the caller said.</summary>

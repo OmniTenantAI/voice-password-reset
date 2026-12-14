@@ -290,7 +290,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__VoiceLiveApiKey` | Alternative to managed identity, for local runs. Secret. |
 | `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap (default 20; measured under Boundaries, "Calls at once"). |
 | `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the keypad pause (default 5): it ends a keyed identifier, and discards a partly keyed code. |
-| `Voice__ClosingAnswerSeconds` | How long a closed call may stay quiet with no goodbye (default 8) before the agent is told once to say it. Quiet for as long again, the call is ended. |
+| `Voice__ClosingAnswerSeconds` | How long a closed call may stay quiet with no goodbye (default 8) before the agent is told once to say it. Quiet for as long again, the call is ended. Whenever a call is due to end and nobody has said goodbye, the service says a fixed one itself first, and gives it the same number of seconds to play. |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
 | `Recovery__MinStartResponse`, `Recovery__MinVerifyResponse` | Response-time floors that keep known and unknown accounts alike. |
@@ -425,9 +425,11 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
    brief. When the contract arrives, routes and names are configuration and the rest is that one file; if the
    contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
    that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.
-2. **The telephony path has met Azure on nine calls.** Seven ran the whole successful journey, two of them by
-   keypad only. On one the agent started a recovery for an identifier it had misheard, the caller got no
-   code, as for any unknown account, and asked for a person. Failure paths and barge-in have not been tried on a real call; see the table at the top. Twenty calls at
+2. **The telephony path has met Azure on twelve calls.** Eight ran the whole successful journey, two of them by
+   keypad only. Two took a failure path. On one the agent started a recovery for an identifier it had
+   misheard, the caller got no code, as for any unknown account, and asked for a person. On the other two
+   wrong codes were keyed in and the call closed with an escalation ticket. Two were hung up in the
+   greeting. Expired codes, cancelling, a hang-up part way and barge-in have not been tried on a real call; see the table at the top. Twenty calls at
    once have been measured only on the dev audio socket, never on phone lines, and never two phone calls at
    the same time.
 3. **A process restart drops a live call's audio.** The recovery session survives in the store; the
@@ -461,8 +463,8 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 14. **A backend announcement can be lost in a race.** If the "reset confirmed" update is sent to the voice
     service at the same instant the caller starts a turn, the update is retried once; a second collision
     would leave the confirmation unspoken. The line then stays quiet, and after `Voice__ClosingAnswerSeconds`
-    the model is told once to check the status and close; if that is lost too, the call is ended without the
-    confirmation. The session and ticket are still correct. Found by code review; not reproduced.
+    the model is told once to check the status and close; if that is lost too, the service says a fixed
+    goodbye and the call is ended without the confirmation. The session and ticket are still correct. Found by code review; not reproduced.
 15. **A start whose answer was lost is ticketed but not cancelled.** If the issuer never answers a start
     request and the caller hangs up, the session is ticketed as abandoned, but this service holds no handle to
     cancel a code the issuer may have sent. The code expires on its own.
@@ -561,3 +563,6 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-13 | `dotnet test` after the change: the closing reads the ticket reference out and offers to repeat it, a quiet closed call is told once to finish and then ended, a check made while the model is already telling the caller draws no second answer, and the inbox says which messages still work | 452 passed, 0 failed. Three of the four new tests were seen to fail first. Then seven spoken journeys on the workstation against the voice service with a temporary trace of the agent's words (never committed): in the last four, after the wording was tightened, the caller heard the result, the reference, the offer, and one goodbye, whether they said nothing, declined, or asked for it again. Not yet heard on a real call |
 | 2026-12-13 | Hosted demo redeployed from `3829aaf`; seven spoken cases by a synthesized caller, then two real phone calls | The seven cases passed, each with one goodbye where the caller stayed on the line. First real call, keyed in: `Resolved` with a receipt, `end_call` 15 s after the result, `goodbyes 1`. Second, spoken: the session record shows the model started a recovery for `Q21234`, no account, so no message was delivered anywhere; 47 s later the caller asked for a person and the call closed `Escalated`, `goodbyes 1`. The log keeps no words, so whether the identifier was read back first is not known |
 | 2026-12-13 | The inbox page closing when a call is done, in Chrome on a local run, two stand-in calls taken to a completed reset | `dotnet test`: 454 passed, 0 failed. Both times the reset form tab opened from the page closed about 4 s after the reset completed and the countdown ran. Chrome refused to close the inbox tab itself both times; the page then hid its contents, stopped reading the mailbox and offered to open again. No test executes the page script |
+| 2026-12-14 | Hosted demo redeployed from `8104aea`; three spoken cases by a synthesized caller, then two real phone calls | The three cases passed. First real call, by voice: `Resolved` with a receipt, `goodbyes 1`; the caller saw the reset form close and the inbox close. Second, keyed in, two wrong codes: `VerificationExhausted`, one `Escalated` ticket, then `end_call` 24 s after the result and the hang-up 1 s later with `goodbyes 0`. The caller heard no goodbye, and reported no "try again" after the first wrong code; the log keeps no words, and shows 50.0 s of agent audio |
+| 2026-12-14 | The same keyed call by a synthesized caller on the workstation against the voice service, with a temporary trace of the agent's words (never committed) | Reproduced: told that the caller had not answered, the model called `end_call` and said nothing. It did say that the first code had not matched and that one try was left (47.5 s of agent audio in all) |
+| 2026-12-14 | `dotnet test` after the fix: when a call is due to end and nobody has said goodbye, the service says a fixed one and hangs up when it has played, or after `Voice__ClosingAnswerSeconds` if the voice service never speaks it; the wrong-code guidance asks the caller to try again | 456 passed, 0 failed. Three bridge tests were seen to fail first. Then the keyed call twice on the workstation: both times the model ended the call without a word and the caller heard the fixed goodbye, `goodbyes 1`. The test caller left before the hang-up, so the hang-up after the fixed goodbye rests on the unit tests. Not yet heard on a real call |

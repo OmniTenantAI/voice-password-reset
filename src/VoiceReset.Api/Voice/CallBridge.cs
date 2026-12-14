@@ -142,6 +142,9 @@ public sealed partial class CallBridge(
     private (int Index, bool Spoke) _lastEnded;
     private DateTimeOffset _lastResponseEndedAt;
 
+    // When the bridge began saying goodbye itself, because the call was due to end and nobody had.
+    private DateTimeOffset? _farewellAt;
+
     // Counts for the one line logged when the call ends. Never the audio itself, nor what was said.
     private string? _endedBy;
     private long _callerAudioMessages;
@@ -449,6 +452,7 @@ public sealed partial class CallBridge(
                         if (!_state.IsTerminal())
                         {
                             _goodbyeSaid = false;
+                            _farewellAt = null;
                         }
                     }
 
@@ -712,7 +716,7 @@ public sealed partial class CallBridge(
             bool hangUp, speaking;
             DateTimeOffset quietSince;
             int prompts;
-            var unanswered = false;
+            bool unanswered = false, farewell = false;
             lock (_sync)
             {
                 state = _state;
@@ -733,6 +737,32 @@ public sealed partial class CallBridge(
                     hangUp |= _closingRepeated;
                     _closingRepeated = true;
                 }
+
+                // The bridge does not hang up on a call in which nobody said goodbye: the model can
+                // ask to end one without a word. A fixed goodbye is said first, and the call ends
+                // when it has played, or once it has had as long as a caller gets to answer.
+                if (_farewellAt is { } saidAt)
+                {
+                    hangUp = (!_responseActive && now >= _playbackEndsAt + HangUpMargin)
+                        || now - saidAt >= TimeSpan.FromSeconds(voice.ClosingAnswerSeconds);
+                }
+                else if (hangUp && _goodbyes == 0)
+                {
+                    hangUp = false;
+                    farewell = true;
+                    _farewellAt = now;
+                    _goodbyeSaid = true;
+                    _responseActive = true;
+                    _unconfirmedRequest = null;
+                    _pendingResponses.Clear();
+                }
+            }
+
+            if (farewell)
+            {
+                log.LogInformation("Session {SessionId}: the call is ending with no goodbye said; the bridge says one", sessionId);
+                await SendVoiceAsync(FixedSpeech(AgentPrompt.Farewell), ct);
+                continue;
             }
 
             if (hangUp)
@@ -950,7 +980,10 @@ public sealed partial class CallBridge(
         },
     });
 
-    private static string GreetingResponse() => JsonSerializer.Serialize(new
+    private static string GreetingResponse() => FixedSpeech(AgentPrompt.Greeting);
+
+    /// <summary>Words the service chooses, spoken as they are: the model is not asked what to say.</summary>
+    private static string FixedSpeech(string text) => JsonSerializer.Serialize(new
     {
         type = "response.create",
         response = new
@@ -959,7 +992,7 @@ public sealed partial class CallBridge(
             {
                 type = "message",
                 role = "assistant",
-                content = new[] { new { type = "text", text = AgentPrompt.Greeting } },
+                content = new[] { new { type = "text", text } },
             },
         },
     });

@@ -268,6 +268,7 @@ public sealed class BreakTheBridgeTests : IAsyncLifetime
         using var farewell = await NextFromBridgeAsync(_model, "response.create");
         Assert.Contains("end_call", farewell.RootElement.GetProperty("response").GetProperty("instructions").GetString());
         await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"I can't hear you, so I'm ending the call. Goodbye."}""");
         await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"bye","name":"end_call","arguments":"{}"}}""");
         await SendAsync(_model, """{"type":"response.done"}""");
 

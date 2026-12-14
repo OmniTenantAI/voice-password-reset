@@ -374,6 +374,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
         await TakeTheCallToAConfirmedResetAsync();
 
         await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Your password reset is complete. Goodbye."}""");
         await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
         (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose(); // end_call has been handled
 
@@ -450,14 +451,68 @@ public sealed class CallBridgeTests : IAsyncLifetime
         var instructions = again.RootElement.GetProperty("response").GetProperty("instructions").GetString();
         Assert.StartsWith("Backend update, not said by the caller: The caller has not answered.", instructions);
 
-        // It still does not say goodbye. It is not told a second time: the line stays quiet and the call is ended.
+        // It still does not say goodbye. It is not told a second time: the line stays quiet, and
+        // the service says the goodbye itself before the call is ended.
         await SendAsync(_model, """{"type":"response.created"}""");
         await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"One moment."}""");
         await SendAsync(_model, """{"type":"response.done"}""");
+        await TheBridgeSaysGoodbyeItselfAsync();
         await _bridge.WaitAsync(Patience);
 
         Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
         Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
+    public async Task A_model_that_ends_the_call_without_saying_goodbye_has_one_said_for_it()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Your reset is complete. Would you like me to repeat the ticket?"}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        (await NextFromBridgeAsync(_model, "response.create")).Dispose(); // the caller has not answered
+
+        // Told to say goodbye and end the call, the model ends the call without a word.
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+        (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose(); // end_call has been handled
+
+        await TheBridgeSaysGoodbyeItselfAsync();
+        await _bridge.WaitAsync(Patience);
+
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    [Fact]
+    public async Task A_goodbye_the_voice_service_never_speaks_does_not_keep_the_call_open()
+    {
+        await TakeTheCallToAConfirmedResetAsync();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
+
+        using var farewell = await NextFromBridgeAsync(_model, "response.create");
+        Assert.Contains(AgentPrompt.Farewell, farewell.RootElement.GetRawText());
+
+        // Nothing comes back. The call is ended all the same, and the goodbye is not asked for twice.
+        await _bridge.WaitAsync(Patience);
+        Assert.DoesNotContain("response.create", await RestFromBridgeAsync(_model));
+        Assert.Equal(["conn-" + _sessionId], _h.Calls.HungUp);
+    }
+
+    /// <summary>The service asks for its own fixed goodbye, the call stays up while it is spoken, and it is played.</summary>
+    private async Task TheBridgeSaysGoodbyeItselfAsync()
+    {
+        using var farewell = await NextFromBridgeAsync(_model, "response.create");
+        var message = farewell.RootElement.GetProperty("response").GetProperty("pre_generated_assistant_message");
+        Assert.Equal(AgentPrompt.Farewell, message.GetProperty("content")[0].GetProperty("text").GetString());
+        Assert.Empty(_h.Calls.HungUp);
+
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Thank you for calling. Goodbye."}""");
+        await SendAsync(_model, """{"type":"response.done"}""");
     }
 
     /// <summary>The whole journey up to the backend's own check seeing the receipt and telling the model.</summary>
@@ -486,6 +541,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
         await _h.SubmitFormAsync(Harness.Account);
         await UntilAsync(async () => (await _h.SessionAsync(_sessionId)).State == RecoveryState.ResetConfirmed);
         await Task.Delay(TimeSpan.FromMilliseconds(300));
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Goodbye."}""");
         await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
         await SendAsync(_model, """{"type":"response.done"}""");
         await _bridge.WaitAsync(Patience);
@@ -517,6 +573,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
         // The speech service synthesises the goodbye separately from the model's text, so the tool
         // call can arrive while most of the audio is still to come.
         await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"Goodbye."}""");
         await SendAsync(_model, """{"type":"response.output_item.done","item":{"type":"function_call","call_id":"c9","name":"end_call","arguments":"{}"}}""");
         (await NextFromBridgeAsync(_model, "conversation.item.create")).Dispose(); // end_call has been handled
         var halfSecond = new string('A', 32000); // 24000 bytes of PCM 24 kHz 16-bit mono

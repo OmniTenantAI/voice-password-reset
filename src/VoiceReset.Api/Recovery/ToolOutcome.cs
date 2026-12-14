@@ -28,7 +28,7 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
         "wrong_code",
         "That code did not match. "
         + (attemptsRemaining == 1 ? "One more try is left. " : string.Empty)
-        + "Ask the caller to check the newest message in the inbox and read the code again.");
+        + "Tell the caller it did not match and ask them to try again: check the newest message in the inbox, then read the code aloud or enter it on the keypad.");
 
     public static readonly ToolOutcome CodeExpired = new(
         "code_expired",
