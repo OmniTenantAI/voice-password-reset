@@ -10,7 +10,7 @@ the variables `$base`, `$id` and `$code`). Nothing needs to be replaced or copie
 ## Before you start
 
 - .NET 10 SDK or runtime installed (`dotnet --list-runtimes` shows `Microsoft.AspNetCore.App 10.x`).
-- The service running. In a **separate** terminal, from the `source` folder:
+- The service running. In a **separate** terminal, from the repository's root folder:
 
 ```powershell
 dotnet run --project src/VoiceReset.Api --launch-profile http
@@ -37,7 +37,7 @@ no audio, and no password field.
 ## The quick way: one script
 
 `scripts/try-it.ps1` runs every step below for you and can be run as often as you like. From the
-`source` folder:
+repository's root folder:
 
 ```powershell
 .\scripts\try-it.ps1

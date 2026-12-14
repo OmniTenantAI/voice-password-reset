@@ -8,6 +8,8 @@ backend, not the model, decides what is allowed; success is announced only from 
   streaming, Azure Voice Live for speech-to-speech with tool calls, SQLite for the session store.
 - **Start here:** [docs/SETUP.md](docs/SETUP.md) has the commands, configuration names, trust boundaries,
   known limitations, and a plain statement of what has and has not been run.
+- **To run it yourself:** [docs/RUN-IT-YOURSELF.md](docs/RUN-IT-YOURSELF.md) goes from a clone to a running
+  service in three levels: on your machine, in a container, and in your own Azure with a phone number.
 
 ```
 dotnet test

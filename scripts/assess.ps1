@@ -211,6 +211,7 @@ trap { $script:aborted = "$($_.Exception.Message)"; try { Write-Report } catch {
 # ---------------------------------------------------------------------------------------------
 # The submission file
 # ---------------------------------------------------------------------------------------------
+if (-not (Test-Path -LiteralPath $Submission)) { throw "No submission file at '$Submission'. Pass -Submission <file>. docs/submission.template.json will do for a run that names -BaseUrl and leaves out the json part." }
 $raw = Get-Content -LiteralPath $Submission -Raw
 try { $json = [Text.Json.JsonDocument]::Parse($raw).RootElement } catch { throw "The submission file is not valid JSON: $($_.Exception.Message)" }
 $fields = [Collections.Generic.Dictionary[string, Text.Json.JsonElement]]::new([StringComparer]::Ordinal)

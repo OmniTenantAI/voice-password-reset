@@ -25,6 +25,9 @@ The wire shapes for ACS audio streaming and Voice Live come from Microsoft's doc
 
 ## Build, test, run
 
+[RUN-IT-YOURSELF.md](RUN-IT-YOURSELF.md) walks the same commands in order, from a clone to a running service,
+with a check after each level. This document is the reference behind it.
+
 Requires the .NET 10 SDK (or a later SDK with the .NET 10 runtime installed). No Azure access is needed for any command in this section.
 
 ```
@@ -101,6 +104,9 @@ pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path>      # the attack plan; abo
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Case two-wrong-codes,giant-frame
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Slow  # also the slow case: a link left to expire
 ```
+
+The completed `docs/submission.json` is shared privately and is not in the repository. Without it, pass
+`-Submission docs/submission.template.json` on any run that names `-BaseUrl` and leaves out `json`.
 
 It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
 spoken. `journey`, `calls` and `plan` change the stand-in world (passwords, the locked account, tickets), and
@@ -304,8 +310,9 @@ Telephony is on only when `Voice__PublicBaseUrl`, an ACS endpoint or connection 
 
 ## Azure wiring (manual)
 
-No provisioning automation is included. The steps below were carried out by hand for a one-week demo, in one
-resource group that holds nothing else, so deleting the group removes all of it.
+No provisioning automation is included. The steps below were carried out by hand for a demo, in one
+resource group that holds nothing else, so deleting the group removes all of it. The commands, with names
+replaced by variables, are in [RUN-IT-YOURSELF.md](RUN-IT-YOURSELF.md#level-3-in-your-own-azure-with-a-phone-number).
 
 1. An ACS resource with one toll-free number (inbound calling), and an Azure AI Foundry resource in a region
    that offers Voice Live.
@@ -573,3 +580,4 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-14 | Hosted demo redeployed from `bb8fef2`; three spoken cases and the keyed wrong-code call by a synthesized caller, then four real phone calls | The synthesized calls passed; on the keyed one the log shows the bridge saying the goodbye. Real calls: the whole journey by voice, `Resolved`, `goodbyes 1`. Two wrong codes keyed in: `Escalated`, the model again called `end_call` in silence, the bridge said the goodbye and the hang-up came 3 s later, `goodbyes 1`; the caller reported it worked as expected. The locked account by voice: `Resolved` and unlocked, but the identifier took four tries over two minutes, a C heard as a T, each caught by the read-back. A hang-up once the code was sent: one `Abandoned` ticket |
 | 2026-12-14 | `dotnet test` after the change: a rejected read-back is answered by asking for each letter with a word or for the keypad, not by another guess, and `start_recovery` makes the model state whether the caller confirmed the read-back; if it says no, nothing starts | 459 passed, 0 failed. The three new tests were seen to fail first. Then spoken calls by a synthesized caller on the workstation against the voice service with a temporary trace (never committed): a rejected read-back drew the request for letters with words in four of four runs. An identifier spelled with words from the start was read back in one of the last two runs and in none of three before the confirmation flag; the right account was started each time. A synthesized voice does not reproduce the mishearing, so the effect on a phone line is unproven |
 | 2026-12-14 | Hosted demo redeployed from `c3a5577`; three spoken cases and a rejected read-back by a synthesized caller, then five real phone calls | The synthesized calls passed. Real calls: the whole journey by voice and again by keypad, each `Resolved`, `goodbyes 1`. Two wrong codes keyed in: `Escalated`, `goodbyes 1`, the goodbye this time said by the model. The locked account by voice: `Resolved` and unlocked, `goodbyes 1`; the code went out 70 s after the answer, against 116 s on `bb8fef2`, but the log keeps no words, so how the identifier was settled is not known. On that call the model called `submit_verification_code` before any recovery existed; the backend answered `not_available` and changed nothing. One call was hung up 25 s in, before a code was sent: no recovery and no ticket, as for a hang-up in the greeting |
+| 2026-12-14 | `docs/RUN-IT-YOURSELF.md` levels 1 and 2, from a fresh clone of `8ee5a3f` on a second folder of the author's machine: `dotnet test`, a Development run, `scripts/try-it.ps1 -Auto`, `assess.ps1 -Run probe,journey`; then `docker build`, `docker run` with a volume and a dev key, `assess.ps1 -Run journey`, and a container restart | 459 tests passed. The journey ended `Resolved` from the receipt. Against the local run 48 checks passed and 1 was skipped (the dev routes are open in Development). The image reported the clone's commit; `/dev` answered 401 without the key; 32 journey checks passed; a session started before the restart was still known after it. Level 3's commands were not rerun. Found on the way: `assess.ps1` needs a submission file a clone does not have, so it now says so, and the guide passes the template. |
