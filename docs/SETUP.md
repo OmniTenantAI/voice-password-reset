@@ -107,7 +107,8 @@ pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Case two-wrong-codes,giant
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile <path> -Slow  # also the slow case: a link left to expire
 ```
 
-The completed `docs/submission.json` is shared privately and is not in the repository. Without it, pass
+The completed submission file is public, at `docs/submission/submission.json` on the `main` branch. It was added
+after the pinned commit, so a clone at that commit does not have it. Without it, pass
 `-Submission docs/submission.template.json` on any run that names `-BaseUrl` and leaves out `json`.
 
 It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words

@@ -26,7 +26,7 @@ cd voice-password-reset
 git checkout <commit_sha from the submission>
 ```
 
-The repository is private; you need read access to it. Run every later command from this folder, the
+The repository is public, so you need no access to clone it. Run every later command from this folder, the
 repository's root.
 
 ## Level 1: on your machine
@@ -89,7 +89,8 @@ in about a minute and a half, and ends with `Result: 48 passed, 0 failed, 1 skip
 the one that the dev routes refuse a request without the key, which a Development run leaves open by design.
 It ends by tripping the form's rate limit for a minute.
 
-The tool reads a submission file, and the completed one is shared privately, not kept in the repository.
+The tool reads a submission file. The completed one was added to the repository after the pinned commit, so a
+clone at that commit does not have it.
 `-Submission docs/submission.template.json` stands in for it on any run that names `-BaseUrl` and leaves out
 the `json` part.
 
