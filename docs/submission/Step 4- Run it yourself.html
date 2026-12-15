@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Run it in your own environment: voice-assisted password reset</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a sticky jump bar, the title and opening as a head card, then one block per section of the
+     setup notes. Tables scroll sideways inside their own frame, so the page never does. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 4.6rem)}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.6;
+    padding-top:env(safe-area-inset-top,0px);
+    padding-left:max(16px,env(safe-area-inset-left,0px));
+    padding-right:max(16px,env(safe-area-inset-right,0px));
+    padding-bottom:calc(2.5rem + env(safe-area-inset-bottom,0px));
+  }
+  .wrap{max-width:1040px;margin:0 auto}
+  a{color:var(--accent);overflow-wrap:anywhere}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+  code{font-family:var(--mono);font-size:.88em;background:var(--accent-soft);border-radius:4px;padding:.05em .3em;overflow-wrap:anywhere}
+  p{margin:0 0 .8rem;text-wrap:pretty}
+  strong{font-weight:600}
+
+  nav{
+    position:sticky; top:env(safe-area-inset-top,0px); z-index:9;
+    background:var(--surface); border-bottom:1px solid var(--line);
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:.35rem 1rem;
+    padding:.65rem .2rem; margin-bottom:1.1rem;
+  }
+  nav b{font-family:var(--display);font-size:1rem;letter-spacing:-.01em;margin-right:.3rem}
+  nav a{color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:500;letter-spacing:.02em}
+  nav a:hover{color:var(--accent)}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:1rem 1.15rem; margin-bottom:.4rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-weight:700;font-size:1.6rem;line-height:1.2;letter-spacing:-.01em;margin:0 0 .7rem;text-wrap:balance}
+  .head p:last-child{margin-bottom:0}
+  .pin{color:var(--muted);font-size:.85rem;margin-top:.7rem;padding-top:.6rem;border-top:1px solid var(--line)}
+
+  section{margin-top:2rem}
+  h2{
+    font-family:var(--display);font-weight:700;font-size:1.25rem;line-height:1.25;letter-spacing:-.01em;text-wrap:balance;
+    margin:0 0 .85rem;padding-bottom:.4rem;border-bottom:2px solid var(--accent);
+  }
+  h3{font-family:var(--display);font-weight:700;font-size:1.02rem;line-height:1.3;margin:1.5rem 0 .6rem;color:var(--accent);text-wrap:balance}
+  ul,ol{margin:0 0 .9rem;padding-left:1.25rem}
+  li{margin-bottom:.5rem}
+  li > p{margin-bottom:.5rem}
+  li::marker{color:var(--accent);font-weight:600}
+
+  pre{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 8px 8px 0; padding:.8rem 1rem; margin:0 0 .9rem; overflow-x:auto;
+    font-family:var(--mono); font-size:.82rem; line-height:1.55;
+  }
+  pre code{background:none;padding:0;font-size:1em;overflow-wrap:normal;white-space:pre}
+
+  .tw{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow-x:auto;margin:0 0 1rem}
+  table{border-collapse:collapse;width:100%;font-size:.9rem}
+  th{
+    font-family:var(--display);font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+    text-align:left;padding:.6rem .8rem;border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  td{padding:.6rem .8rem;border-bottom:1px solid var(--line);vertical-align:top;min-width:7rem}
+  tr:last-child td{border-bottom:0}
+  td:first-child{font-weight:500}
+
+  .limits ol{list-style:none;padding:0;counter-reset:lim;display:grid;gap:.6rem}
+  .limits ol > li{
+    counter-increment:lim; background:var(--surface); border:1px solid var(--line); border-radius:10px;
+    padding:.75rem 1rem .75rem 3rem; position:relative; margin:0;
+  }
+  .limits ol > li::before{
+    content:counter(lim); position:absolute; left:1rem; top:.75rem;
+    font-family:var(--display);font-weight:700;color:var(--warm);font-variant-numeric:tabular-nums;
+  }
+  .limits ol > li p:last-child{margin-bottom:0}
+
+  .log table{font-size:.84rem}
+  .log td:first-child{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;min-width:0}
+  .log td:nth-child(2){min-width:16rem}
+  .log td:nth-child(3){min-width:18rem}
+
+  footer{color:var(--muted);font-size:.82rem;margin-top:2.2rem;padding-top:.8rem;border-top:1px solid var(--line)}
+  @media (max-width:640px){ h1{font-size:1.35rem} h2{font-size:1.12rem} td,th{padding:.5rem .6rem} }
+  @media print{ nav{position:static} body{font-size:11pt} .tw{overflow:visible} section{break-inside:auto} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Sections"><b>Run it yourself</b><a href="#get-the-code">Get the code</a><a href="#level-1-on-your-machine">1. Your machine</a><a href="#level-2-in-a-container-no-azure">2. Container</a><a href="#level-3-in-your-own-azure-with-a-phone-number">3. Your Azure</a></nav>
+<header class="head">
+<p class="label">Voice-assisted password reset exercise</p>
+<h1>Run it in your own environment</h1>
+<p>This takes the code from the repository to a running service in three levels. Each level stands on its own
+and ends with a check that tells you it worked. Stop at the level you need.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>What you get</th>
+<th>What you need</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#level-1-on-your-machine">1. On your machine</a></td>
+<td>The whole journey with no phone: tests, the service, the reset form, the stand-in services</td>
+<td>.NET 10 SDK, PowerShell</td>
+<td>10 minutes</td>
+</tr>
+<tr>
+<td><a href="#level-2-in-a-container-no-azure">2. In a container</a></td>
+<td>The same service as the image that is deployed, with no Azure. This is the isolated set-up for restart testing</td>
+<td>Docker</td>
+<td>10 minutes</td>
+</tr>
+<tr>
+<td><a href="#level-3-in-your-own-azure-with-a-phone-number">3. In your own Azure</a></td>
+<td>A phone number that answers, the voice agent, and the reset form over HTTPS</td>
+<td>An Azure subscription that may lease a phone number, Azure CLI</td>
+<td>About an hour</td>
+</tr>
+</tbody>
+</table></div>
+<p>Every command is PowerShell 7 (<code>pwsh</code>); Windows PowerShell 5.1 lacks some of what they use. Nothing here needs
+a secret from this repository: there are none in it.</p>
+<p><strong>What was run, and what was not.</strong> Levels 1 and 2 were run from a fresh clone of the repository, as
+written here, on 2026-12-14. The commands in level 3 are the ones the hosted demo was built with, with its
+names replaced by variables; they have not been run again end to end in an empty subscription, and the
+phone number step describes the portal where the demo used the REST API. Treat a failure there as a likely
+difference between subscriptions, and see <a href="#if-something-does-not-work">If something does not work</a>.</p>
+<p class="pin">This page is <code>docs/RUN-IT-YOURSELF.md</code> as it is at commit <code>1191a0979eba42bd0dfd117f1262d74d5563dab5</code>, set out for reading. The file in the repository is the one of record.</p>
+</header>
+<main>
+<section>
+<h2 id="get-the-code">Get the code</h2>
+<pre><code class="language-powershell">git clone https://github.com/OmniTenantAI/voice-password-reset.git
+cd voice-password-reset
+git checkout &lt;commit_sha from the submission&gt;
+</code></pre>
+<p>The repository is private; you need read access to it. Run every later command from this folder, the
+repository's root.</p>
+</section>
+<section>
+<h2 id="level-1-on-your-machine">Level 1: on your machine</h2>
+<p>Requires the .NET 10 SDK, or a later SDK with the .NET 10 runtime installed
+(<code>dotnet --list-runtimes</code> shows <code>Microsoft.AspNetCore.App 10.x</code>). No Azure access and no network beyond
+restoring NuGet packages.</p>
+<p><strong>1. Run the tests.</strong></p>
+<pre><code class="language-powershell">dotnet test
+</code></pre>
+<p>It ends with a line beginning <code>Passed!</code> and <code>Failed: 0</code>. The suite takes about a minute and a half.</p>
+<p><strong>2. Start the service.</strong> Leave this terminal open.</p>
+<pre><code class="language-powershell">dotnet run --project src/VoiceReset.Api --launch-profile http
+</code></pre>
+<p>It is ready when it prints <code>Now listening on: http://localhost:5080</code>. This is the Development environment:
+the stand-in identity issuer, reset backend, inbox and tickets run inside the process, and the <code>/dev</code> routes
+and the demo console are open without a key.</p>
+<p><strong>3. Check it.</strong> In a second terminal:</p>
+<pre><code class="language-powershell">Invoke-RestMethod http://localhost:5080/healthz
+</code></pre>
+<p>You should see <code>status: ok</code>, <code>telephony: False</code>, <code>standInServices: True</code>, and in <code>commit</code> the commit you
+checked out.</p>
+<p><strong>4. Walk one password reset.</strong> Any of these three, all over the same routes:</p>
+<pre><code class="language-powershell">./scripts/try-it.ps1 -Auto
+</code></pre>
+<ul>
+<li><strong><code>./scripts/try-it.ps1 -Auto</code></strong> runs the whole journey hands-off and prints what the reset system
+reported and the ticket. Without <code>-Auto</code> it opens the reset form in your browser and waits for you to type
+the password.</li>
+<li><strong><code>http://localhost:5080/demo</code></strong> is a console with the call, the caller's inbox and the backend's state
+side by side.</li>
+<li><strong><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a></strong> is the same journey by hand, one command at a time.</li>
+</ul>
+<p><strong>It worked if</strong> the script ends with <code>Result: reset confirmed from the reset system's receipt.</code> and a
+ticket line with <code>outcome=Resolved</code>. The stand-in accounts are <code>AB1234</code> and <code>CD5678</code>, which starts locked.</p>
+<p><strong>5. Optional: attack it.</strong></p>
+<pre><code class="language-powershell">pwsh scripts/assess.ps1 -Run probe,journey -BaseUrl http://localhost:5080 -Submission docs/submission.template.json -NoReport
+</code></pre>
+<p>This sends the bad input and the failure paths described in <a href="Step%203-%20Setup%20notes.html#checking-a-submission-and-attacking-a-deployment">SETUP.md</a>,
+in about a minute and a half, and ends with <code>Result: 48 passed, 0 failed, 1 skipped.</code> The skipped check is
+the one that the dev routes refuse a request without the key, which a Development run leaves open by design.
+It ends by tripping the form's rate limit for a minute.</p>
+<p>The tool reads a submission file, and the completed one is shared privately, not kept in the repository.
+<code>-Submission docs/submission.template.json</code> stands in for it on any run that names <code>-BaseUrl</code> and leaves out
+the <code>json</code> part.</p>
+<p><strong>To stop:</strong> Ctrl+C in the first terminal. <strong>To start clean:</strong> delete <code>src/VoiceReset.Api/data/</code>.</p>
+</section>
+<section>
+<h2 id="level-2-in-a-container-no-azure">Level 2: in a container, no Azure</h2>
+<p>This is the image that gets deployed, run with every <code>Voice__*</code> setting left unset: it takes no calls and
+serves the form, the recovery core and the reconciler. It needs no Azure resource and no production access.</p>
+<p><strong>1. Build the image,</strong> telling it which commit it is.</p>
+<pre><code class="language-powershell">docker build --build-arg GIT_COMMIT=$(git rev-parse HEAD) -t voicereset .
+</code></pre>
+<p><strong>2. Choose a key</strong> for the <code>/dev</code> routes, at least 16 characters, and keep it in a variable. Outside
+Development the service refuses to start with the dev routes on and no key.</p>
+<pre><code class="language-powershell">$devKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+</code></pre>
+<p><strong>3. Run it,</strong> with a volume for the session store.</p>
+<pre><code class="language-powershell">docker run --rm -p 8080:8080 -v voicereset-data:/data `
+  -e Mocks__Enabled=true -e Mocks__DevEndpoints=true -e &quot;Mocks__DevKey=$devKey&quot; `
+  -e Mocks__ResetBaseUrl=http://localhost:8080/reset voicereset
+</code></pre>
+<p><strong>4. Check it.</strong> In a second terminal, with the same <code>$devKey</code>:</p>
+<pre><code class="language-powershell">Invoke-RestMethod http://localhost:8080/healthz
+Invoke-WebRequest http://localhost:8080/dev/tickets -SkipHttpErrorCheck | Select-Object StatusCode
+Invoke-RestMethod http://localhost:8080/dev/tickets -Headers @{ 'x-dev-key' = $devKey }
+</code></pre>
+<p><strong>It worked if</strong> <code>/healthz</code> reports the commit you built from, the second command answers <code>401</code>, and the
+third prints nothing, which is an empty list of tickets. To use the demo pages in a browser, enter the key once at
+<code>http://localhost:8080/demo/unlock</code>.</p>
+<p><strong>5. Walk the journey</strong> against the container. Write the key to a file outside the repository, then:</p>
+<pre><code class="language-powershell">Set-Content ../voicereset-dev-key.txt $devKey
+pwsh scripts/assess.ps1 -Run journey -BaseUrl http://localhost:8080 -DevKeyFile ../voicereset-dev-key.txt -Submission docs/submission.template.json -NoReport
+</code></pre>
+<p>It ends with <code>Result: 32 passed, 0 failed, 0 skipped.</code></p>
+<p><strong>Restart testing.</strong> Stop the container and run step 3 again. The sessions are still there, because the
+SQLite file is on the volume. The stand-in services are not: they live in the process's memory. A session
+that was waiting on a reset therefore ends as unconfirmed after a restart, which is the truthful outcome.
+Restart behaviour against services that keep their own state needs the real mock services
+(<a href="Step%203-%20Setup%20notes.html#plugging-in-the-mock-enterprise-services">SETUP.md, &quot;Plugging in the mock enterprise services&quot;</a>)
+and is otherwise covered by the tests named <code>After_a_restart_*</code>.</p>
+<p><strong>To run it against your mock services instead of the stand-ins,</strong> replace the four <code>Mocks__*</code> settings
+with the <code>Enterprise__*</code> settings listed in that section. The <code>/dev</code> routes and the demo pages are then not
+served at all.</p>
+<p><strong>To clean up:</strong> <code>docker volume rm voicereset-data</code> and <code>docker rmi voicereset</code>.</p>
+</section>
+<section>
+<h2 id="level-3-in-your-own-azure-with-a-phone-number">Level 3: in your own Azure, with a phone number</h2>
+<p>This builds what the hosted demo is: one resource group holding an Azure Communication Services (ACS)
+resource with a toll-free number, an Azure AI Foundry resource for the voice model, a container registry,
+and the service in Azure Container Apps. Deleting the group removes all of it.</p>
+<p><strong>What it costs.</strong> The number has a monthly fee, calls and the voice model are billed by use, and the
+container runs one small always-on replica. Check current prices before you start; nothing here is free.</p>
+<p><strong>Before you start</strong></p>
+<ul>
+<li>Azure CLI, signed in (<code>az login</code>), with the subscription you want selected (<code>az account show</code>).</li>
+<li>Permission to create resources and role assignments in that subscription (Owner, or Contributor plus
+User Access Administrator).</li>
+<li>A subscription that may lease a phone number. Free-trial and some credit-based subscriptions may not.</li>
+<li>Two CLI extensions and the resource providers:</li>
+</ul>
+<pre><code class="language-powershell">az extension add --name containerapp --upgrade
+az extension add --name communication --upgrade
+foreach ($p in 'Microsoft.App', 'Microsoft.OperationalInsights', 'Microsoft.Communication', 'Microsoft.CognitiveServices', 'Microsoft.ContainerRegistry', 'Microsoft.EventGrid') { az provider register --namespace $p --wait }
+</code></pre>
+<p>Run the steps in order <strong>in one PowerShell window</strong>: later steps use the variables set by earlier ones.</p>
+<p><strong>1. Names and the resource group.</strong> The region must be one that offers Voice Live; the demo uses <code>eastus2</code>.</p>
+<pre><code class="language-powershell">$rg = 'rg-voicereset'; $loc = 'eastus2'; $app = 'voicereset'; $envName = 'cae-voicereset'
+$suffix = -join ((48..57) + (97..102) | Get-Random -Count 5 | ForEach-Object { [char]$_ })
+$ai = &quot;voicereset-$suffix&quot;; $acsName = &quot;acs-voicereset-$suffix&quot;; $acr = &quot;acrvoicereset$suffix&quot;
+az group create --name $rg --location $loc
+</code></pre>
+<p><strong>2. The voice model's resource.</strong> No model deployment is created; Voice Live serves the model.</p>
+<pre><code class="language-powershell">az cognitiveservices account create --name $ai --resource-group $rg --kind AIServices --sku S0 --location $loc --custom-domain $ai --yes
+</code></pre>
+<p><strong>3. The ACS resource.</strong></p>
+<pre><code class="language-powershell">$props = '{\&quot;dataLocation\&quot;:\&quot;United States\&quot;}'
+az resource create --resource-group $rg --name $acsName --resource-type Microsoft.Communication/communicationServices --location global --api-version 2023-04-01 --properties $props
+$acsId = az resource show -g $rg -n $acsName --resource-type Microsoft.Communication/communicationServices --query id -o tsv
+$acsHost = az resource show --ids $acsId --query properties.hostName -o tsv
+$acsImmutable = az resource show --ids $acsId --query properties.immutableResourceId -o tsv
+</code></pre>
+<p>If the properties are refused as invalid JSON, your shell passes quotes differently: put the JSON in a file
+and pass <code>--properties &quot;@acs.json&quot;</code>.</p>
+<p><strong>4. The phone number.</strong> In the Azure portal open the ACS resource, then <strong>Phone numbers</strong>, <strong>Get</strong>:
+country United States, number type <strong>Toll-free</strong>, use case <strong>An application will be making calls or sending
+messages</strong>, calling <strong>Receive calls</strong>, SMS <strong>None</strong>. Buy one number.</p>
+<p>The demo's number was bought with the same choices through the phone numbers REST API, not the portal, so
+the portal's wording may differ from the above. The number can call in a minute or two after purchase.
+Do not publish it.</p>
+<p><strong>5. The image.</strong> The registry builds it from your clone, so no local Docker is needed.</p>
+<pre><code class="language-powershell">az acr create --name $acr --resource-group $rg --location $loc --sku Basic --admin-enabled false
+$sha = git rev-parse HEAD; $tag = $sha.Substring(0, 12)
+az acr build --registry $acr --image &quot;voicereset:$tag&quot; --build-arg &quot;GIT_COMMIT=$sha&quot; .
+</code></pre>
+<p><strong>6. The service.</strong> The address is known before the app exists, so its settings can name it. The two secrets
+are generated here and stored as app secrets; they are never written to a file.</p>
+<pre><code class="language-powershell">az containerapp env create --name $envName --resource-group $rg --location $loc
+$domain = az containerapp env show --name $envName --resource-group $rg --query properties.defaultDomain -o tsv
+$fqdn = &quot;$app.$domain&quot;
+$devKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+$gridSecret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+
+az containerapp create --name $app --resource-group $rg --environment $envName `
+  --image &quot;$acr.azurecr.io/voicereset:$tag&quot; `
+  --registry-server &quot;$acr.azurecr.io&quot; --registry-identity system --system-assigned `
+  --ingress external --target-port 8080 --transport auto `
+  --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi `
+  --secrets &quot;dev-key=$devKey&quot; &quot;eventgrid-secret=$gridSecret&quot; `
+  --env-vars ASPNETCORE_FORWARDEDHEADERS_ENABLED=true Mocks__Enabled=true Mocks__DevEndpoints=true `
+    Mocks__DevKey=secretref:dev-key &quot;Mocks__ResetBaseUrl=https://$fqdn/reset&quot; `
+    &quot;Voice__PublicBaseUrl=https://$fqdn&quot; &quot;Voice__AcsEndpoint=https://$acsHost&quot; &quot;Voice__AcsResourceId=$acsImmutable&quot; `
+    Voice__EventGridSecret=secretref:eventgrid-secret &quot;Voice__VoiceLiveEndpoint=https://$ai.services.ai.azure.com&quot;
+</code></pre>
+<ul>
+<li><strong>One replica, always on.</strong> The session store is a SQLite file inside the container and a call's audio is
+held by one process, so the app must not scale out or to zero.</li>
+<li><strong><code>--registry-identity system</code></strong> gives the app's identity <code>AcrPull</code> on the registry. No registry password
+is used.</li>
+<li><strong>No volume is mounted,</strong> as in the demo, so sessions do not survive the container being replaced. Mount
+Azure Files at <code>/data</code> if you need them to.</li>
+<li><strong>To read the caller's inbox without the key</strong> while on a call, add <code>Mocks__OpenInbox=true</code>. Anyone with
+the address can then read the codes and links sent to the two stand-in accounts. The console and <code>/dev</code>
+stay behind the key.</li>
+</ul>
+<p><strong>7. Let the service use ACS and the voice model.</strong> No key or connection string is configured anywhere;
+the app's own identity is given two roles.</p>
+<pre><code class="language-powershell">$principal = az containerapp show --name $app --resource-group $rg --query identity.principalId -o tsv
+$aiId = az cognitiveservices account show --name $ai --resource-group $rg --query id -o tsv
+az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Cognitive Services User' --scope $aiId
+az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal --role 'Contributor' --scope $acsId
+</code></pre>
+<p><code>Contributor</code> is broader than answering calls needs; it is scoped to the one ACS resource. A new role can
+take a few minutes to apply. If the first call is not answered, wait five minutes and restart the app:</p>
+<pre><code class="language-powershell">$rev = az containerapp revision list --name $app --resource-group $rg --query &quot;[?properties.active].name | [0]&quot; -o tsv
+az containerapp revision restart --name $app --resource-group $rg --revision $rev
+</code></pre>
+<p><strong>8. Send incoming calls to the service.</strong> The app must be running: Event Grid checks the address before
+it accepts the subscription.</p>
+<pre><code class="language-powershell">az eventgrid event-subscription create --name incoming-call --source-resource-id $acsId `
+  --endpoint &quot;https://$fqdn/api/events/incoming-call&quot; --endpoint-type webhook `
+  --included-event-types Microsoft.Communication.IncomingCall `
+  --delivery-attribute-mapping x-webhook-secret static $gridSecret true `
+  --max-delivery-attempts 3 --event-ttl 2
+</code></pre>
+<p>Three attempts and a two-minute lifetime, because a call rings for about 30 seconds: a later delivery would
+answer nobody.</p>
+<p><strong>9. Check it.</strong></p>
+<pre><code class="language-powershell">Invoke-RestMethod &quot;https://$fqdn/healthz&quot;
+Invoke-WebRequest &quot;https://$fqdn/dev/tickets&quot; -SkipHttpErrorCheck | Select-Object StatusCode
+Invoke-RestMethod &quot;https://$fqdn/dev/tickets&quot; -Headers @{ 'x-dev-key' = $devKey }
+</code></pre>
+<p><strong>It worked if</strong> <code>/healthz</code> shows your commit and <code>telephony: True</code>, the second command answers <code>401</code>, and
+the third prints nothing, which is an empty list of tickets.</p>
+<p><strong>10. Call it.</strong> Open <code>https://$fqdn/demo/unlock</code> in a browser, enter the key (<code>$devKey</code>), and go to
+<code>https://$fqdn/demo/inbox</code>. Call the number, give the account <code>AB1234</code> by voice or as <code>221234#</code> on the
+keypad, read the code from the inbox page, ask for the link, open it from the inbox and type a new password.</p>
+<p><strong>It worked if</strong> the agent confirms the reset after you submit the form, reads out a ticket reference, and
+says goodbye once. <code>https://$fqdn/demo</code> shows the ticket as <code>Resolved</code>.</p>
+<p>If you close the window, <code>$devKey</code> is gone and cannot be read back in plain text from a script without
+extra permission. Set a new one with
+<code>az containerapp secret set --name $app --resource-group $rg --secrets &quot;dev-key=&lt;new key&gt;&quot;</code> and restart the
+app as in step 7.</p>
+<p><strong>11. Test it without a phone.</strong> The same tool that produced the reports in the submission runs against
+your deployment. The spoken cases need Windows.</p>
+<pre><code class="language-powershell">Set-Content ../voicereset-dev-key.txt $devKey
+pwsh scripts/assess.ps1 -Run probe,journey -BaseUrl &quot;https://$fqdn&quot; -DevKeyFile ../voicereset-dev-key.txt -Submission docs/submission.template.json
+pwsh scripts/assess.ps1 -Run plan -BaseUrl &quot;https://$fqdn&quot; -DevKeyFile ../voicereset-dev-key.txt -Submission docs/submission.template.json -Case whole-journey-by-voice
+</code></pre>
+<p><strong>To deploy a newer commit:</strong> repeat step 5, then</p>
+<pre><code class="language-powershell">az containerapp update --name $app --resource-group $rg --image &quot;$acr.azurecr.io/voicereset:$tag&quot;
+</code></pre>
+<p>Replacing the container also empties the stand-in services and the session store.</p>
+<p><strong>To use your mock services instead of the stand-ins,</strong> set the <code>Enterprise__*</code> settings from
+<a href="Step%203-%20Setup%20notes.html#plugging-in-the-mock-enterprise-services">SETUP.md, &quot;Plugging in the mock enterprise services&quot;</a>
+with <code>az containerapp update --set-env-vars</code>, the credentials as app secrets, and remove the four
+<code>Mocks__*</code> settings. <code>/healthz</code> then shows <code>&quot;recovery&quot;:&quot;http&quot;</code>.</p>
+<h3 id="if-something-does-not-work">If something does not work</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Likely cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The container exits at startup</td>
+<td>The log names the missing setting: <code>az containerapp logs show --name $app --resource-group $rg --tail 50</code>. Outside Development the dev routes need <code>Mocks__DevKey</code> of at least 16 characters.</td>
+</tr>
+<tr>
+<td><code>/healthz</code> shows <code>telephony: False</code></td>
+<td>One of <code>Voice__PublicBaseUrl</code>, <code>Voice__AcsEndpoint</code> or <code>Voice__VoiceLiveEndpoint</code> is unset.</td>
+</tr>
+<tr>
+<td>The event subscription is refused</td>
+<td>The app was not answering at <code>https://$fqdn/api/events/incoming-call</code> when Event Grid checked it. Check <code>/healthz</code> and run step 8 again.</td>
+</tr>
+<tr>
+<td>The call rings and is never answered</td>
+<td>The log shows whether the incoming-call event arrived. If it did not, check the subscription. If it did and answering failed, the ACS role has not applied yet: wait, then restart as in step 7.</td>
+</tr>
+<tr>
+<td>The call is answered and is silent</td>
+<td>The voice model's role has not applied yet, or the region does not offer Voice Live. The log line for the voice session opening says which.</td>
+</tr>
+<tr>
+<td>The agent says a code was sent and none appears</td>
+<td>The account is not <code>AB1234</code> or <code>CD5678</code>. An unknown account gets the same answer as a real one, by design, and no message.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="remove-it">Remove it</h3>
+<p>Delete the event subscription first, so no call is routed to a dead address, then release the number, then
+delete the group.</p>
+<pre><code class="language-powershell">az eventgrid event-subscription delete --name incoming-call --source-resource-id $acsId
+</code></pre>
+<p>Release the number in the portal (the ACS resource, <strong>Phone numbers</strong>, <strong>Release</strong>), then:</p>
+<pre><code class="language-powershell">az group delete --name $rg --yes
+</code></pre>
+<p>The Foundry resource is kept in a soft-deleted state for a time after its group is deleted;
+<code>az cognitiveservices account purge --name $ai --resource-group $rg --location $loc</code> removes it at once.</p>
+</section>
+</main>
+<footer>Voice-assisted password reset exercise · run-it-yourself guide at commit 1191a09 · built 2026-12-15</footer>
+</div>
+</body>
+</html>

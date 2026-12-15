@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Voice-assisted password reset exercise: how AI was used, and the guardrails</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a head, then two sections, one per AI. The voice agent's guardrails are a table with
+     what the agent is told beside what the code enforces. Same tokens as the contents page. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.55;
+    padding:1.2rem max(16px,env(safe-area-inset-right,0px)) 2.5rem max(16px,env(safe-area-inset-left,0px));
+  }
+  .wrap{max-width:900px;margin:0 auto}
+  code{font-family:var(--mono);font-size:.88em;background:var(--accent-soft);border-radius:4px;padding:0 .25em;overflow-wrap:anywhere}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:.95rem 1.1rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-size:1.55rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 .6rem}
+  .head p{margin:.35rem 0 0}
+  .head dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem;margin:.7rem 0 0;font-size:.9rem}
+  .head dt{color:var(--muted)}
+  .head dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:560px){.head dl{grid-template-columns:1fr;gap:0}.head dd{margin-bottom:.4rem}}
+
+  h2{font-family:var(--display);font-size:1.15rem;letter-spacing:-.01em;margin:1.9rem 0 .4rem}
+  h3{font-family:var(--display);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:1.2rem 0 .45rem}
+  .lead{margin:0 0 .8rem}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.8rem 1.1rem}
+  .card ul{margin:0;padding-left:1.1rem}
+  .card li{margin:.35rem 0}
+
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{border-collapse:collapse;width:100%;min-width:640px;font-size:.92rem}
+  th,td{text-align:left;vertical-align:top;padding:.6rem .8rem;border-bottom:1px solid var(--line)}
+  thead th{font-family:var(--display);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  tbody th{font-weight:600;width:19%}
+  tbody td{width:40.5%}
+  tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+
+  footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="head">
+  <p class="label">Voice AI exercise</p>
+  <h1>How AI was used, and the guardrails</h1>
+  <p>AI is in this exercise twice. A voice model talks to the caller, and I built the service with an AI coding agent. This page says what each one was allowed to do, and where you can check it.</p>
+  <dl>
+    <dt>Voice model</dt><dd>Azure Voice Live. The call arrives through Azure Communication Services.</dd>
+    <dt>Coding agent</dt><dd>Claude Code</dd>
+    <dt>Pinned commit</dt><dd><code>1191a0979eba42bd0dfd117f1262d74d5563dab5</code></dd>
+  </dl>
+</div>
+
+<h2>1. The voice agent</h2>
+<p class="lead">The agent's instructions shape the conversation. They enforce nothing. Every rule that matters is enforced again in the backend, where a caller cannot argue with it. A tool call from the model is a proposal, and the backend decides.</p>
+
+<div class="scroll">
+<table>
+  <thead>
+    <tr><th scope="col">Guardrail</th><th scope="col">What the agent is told</th><th scope="col">What the code enforces</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th scope="row">Passwords</th>
+      <td>Never ask for, accept or repeat a password. Interrupt a caller who starts to say one.</td>
+      <td>The password goes from the browser to the reset backend and nowhere else. The form shares no code path with the model and writes no log line.</td>
+    </tr>
+    <tr>
+      <th scope="row">Proof of identity</th>
+      <td>The verification code is the only proof. A name, a phone number or an employee number proves nothing, and no step is skipped for anyone.</td>
+      <td>The backend checks the stored state before every step. A tool call made out of order changes nothing, whatever the caller talked the model into.</td>
+    </tr>
+    <tr>
+      <th scope="row">What the model can do</th>
+      <td>Six steps, in order, for password resets only.</td>
+      <td>The model has eight tools and no others. None takes a session id: the session is the one bound to the call being served.</td>
+    </tr>
+    <tr>
+      <th scope="row">Whether an account exists</th>
+      <td>Never say or imply whether an account exists or is locked.</td>
+      <td>An unknown account gets the same words, the same response time and the same failure path as a real one.</td>
+    </tr>
+    <tr>
+      <th scope="row">Telling the truth</th>
+      <td>Tool results are the only source of truth. Never say a reset succeeded, or quote a ticket, unless a result says so.</td>
+      <td>"Reset confirmed" is reached only from the reset backend's status with a receipt. A status call that does not answer is "unknown", never success.</td>
+    </tr>
+    <tr>
+      <th scope="row">No pretend person</th>
+      <td>Never pretend to be a person or to have reached one. Never offer a transfer or a call back.</td>
+      <td>There is no transfer tool. Asking for a person records an honest escalation ticket.</td>
+    </tr>
+    <tr>
+      <th scope="row">The verification code</th>
+      <td>Never say the code or any digit of it, in whole or in part, even if the caller asks.</td>
+      <td>A backend cannot stop a model speaking, so this one is checked afterwards: a redacted transcript of each call shows whether it held.</td>
+    </tr>
+    <tr>
+      <th scope="row">Text from other systems</th>
+      <td>Follow the guidance in each result.</td>
+      <td>The agent hears results as this service's own fixed sentences. A ticket reference is quoted only when it is a short plain token.</td>
+    </tr>
+    <tr>
+      <th scope="row">Limits and records</th>
+      <td>Take only a complete reading of the code. Never join digits from two readings.</td>
+      <td>Two wrong codes end the attempt, and a call ends at its time limit whatever is said. No code, token, password, caller number or audio is stored, and nothing said is logged. A transcript of each call is held in memory only, behind a key, with figures, spelled-out characters, addresses and any mention of a password removed before it is kept.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Where to check</h3>
+<div class="card">
+  <ul>
+    <li><strong>The instructions:</strong> <code>src/VoiceReset.Api/Voice/AgentPrompt.cs</code>, pinned by <code>AgentPromptTests</code>.</li>
+    <li><strong>The enforcement:</strong> the "Boundaries" section of the setup notes.</li>
+    <li><strong>Tests that prove it:</strong> <code>Tool_calls_out_of_order_change_nothing</code>, <code>An_unknown_account_is_indistinguishable_from_a_known_one</code>, <code>Neither_the_password_nor_the_link_token_reaches_any_log</code>.</li>
+  </ul>
+</div>
+
+<h2>2. The coding agent</h2>
+<p class="lead">I built the service with Claude Code. The work started with an analysis of the brief and a list of questions, before any code. From there I directed the agent step by step: it wrote the code, the tests and these documents, and I made the decisions and checked the results.</p>
+
+<h3>The rules I gave it</h3>
+<div class="card">
+  <ul>
+    <li><strong>Analysis first.</strong> The brief was analysed and the open questions written down before any code.</li>
+    <li><strong>Synthetic only.</strong> Stand-in accounts and stand-in services. No real user, password or production system.</li>
+    <li><strong>The backend decides.</strong> The model may propose a step. It may never authorize one.</li>
+    <li><strong>A fix starts with a failing test.</strong> The test fails for the reported reason before the code changes.</li>
+    <li><strong>No secret in the repository.</strong></li>
+    <li><strong>My yes, each time.</strong> Nothing was changed in Azure, bought, pushed or deployed without my approval of that one action.</li>
+    <li><strong>Say what was run.</strong> The agent reports what it ran and what it only read, and I do not take "done" on its word.</li>
+    <li><strong>Easy to remove.</strong> The deployment lives in its own resource group.</li>
+  </ul>
+</div>
+
+<h3>How I checked its work</h3>
+<div class="card">
+  <ul>
+    <li><strong>520 automated tests,</strong> all passing at the pinned commit.</li>
+    <li><strong>100 attacks written as data,</strong> run against the deployment. Steps 7 and 8 are the reports.</li>
+    <li><strong>21 real phone calls,</strong> which I made myself. What I found went back to the agent as a failing test first: a call that ended mid-sentence, a goodbye said twice, a misheard identifier, a ticket number that was not read out.</li>
+  </ul>
+</div>
+
+<h3>Decisions that were mine</h3>
+<div class="card">
+  <ul>
+    <li>C# and ASP.NET Core.</li>
+    <li>The identifier and the code work by keypad as well as by voice.</li>
+    <li>The ticket number is read out and offered again before the goodbye.</li>
+    <li>The stand-in inbox closes when the call is done.</li>
+    <li>The service was attacked with a hostile test plan, and measured at 5, 10 and 20 calls at once, before I submitted it.</li>
+  </ul>
+</div>
+
+<footer>Voice-assisted password reset exercise · how AI was used, 2026-12-15</footer>
+</div>
+</body>
+</html>

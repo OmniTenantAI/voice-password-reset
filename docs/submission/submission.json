@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "stage": "initial",
+  "submission_id": "voice-password-reset-2026-12",
+  "phone_e164": "+18442276201",
+  "reset_base_url": "https://voicereset.livelyfield-56bc6a51.eastus2.azurecontainerapps.io/reset",
+  "repository_url": "https://github.com/OmniTenantAI/voice-password-reset",
+  "commit_sha": "1191a0979eba42bd0dfd117f1262d74d5563dab5",
+  "azure_architecture": "ASP.NET Core (.NET 10) on Azure. ACS Call Automation answers the toll-free call and streams bidirectional PCM audio over WebSocket to the service, which bridges it to Azure Voice Live (speech-to-speech with tool calls). A backend state machine on a durable store enforces every step; a separate HTTPS form posts the password to the reset backend only.",
+  "setup_document": "docs/SETUP.md",
+  "video_url": null,
+  "notes": "Hosted demo on Azure Container Apps with ACS Call Automation and Azure Voice Live, running against in-process stand-ins for the mock identity, reset and ticket services. HTTP adapters for those services exist and switch on by configuration (docs/SETUP.md, 'Plugging in the mock enterprise services'), but their wire format is provisional because the mock contract was not supplied, and they have never called the interviewer's services. Until they are fitted and configured, calls against the interviewer's mock accounts and inbox cannot complete on this deployment. Proven on the hosted demo with stand-in accounts: real phone calls ran the whole journey by voice and recorded one Resolved ticket from the reset backend's receipt. To run that journey, call the number, give the stand-in account AB1234 (or CD5678, which starts locked), and read the code and reset link at /demo/inbox on the reset_base_url host; that page needs no key. Not yet tried on a real call: failure and escalation paths, barge-in, keypad entry. Other limits are in docs/SETUP.md under 'Known limitations'."
+}

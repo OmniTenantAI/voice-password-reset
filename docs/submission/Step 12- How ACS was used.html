@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>How ACS was used</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a head with the short answer and a topic list, then numbered sections. Same tokens as the call sheets. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+    --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 1rem)}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.55;
+    padding:calc(1.2rem + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(2.5rem + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  }
+  .wrap{max-width:900px;margin:0 auto}
+  a{color:var(--accent)}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:.95rem 1.1rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-size:1.55rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 .6rem;text-wrap:balance}
+  .head p{margin:.35rem 0 0}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem;margin:.7rem 0 0;font-size:.92rem}
+  dt{color:var(--muted)}
+  dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:560px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:.4rem}}
+
+  .topics{margin:.9rem 0 0;padding:.7rem 0 0;border-top:1px solid var(--line);list-style:none;display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;font-size:.88rem}
+  .topics a{text-decoration:none;font-weight:500}
+  .topics a:hover{text-decoration:underline}
+
+  h2{font-family:var(--display);font-size:1.15rem;letter-spacing:-.01em;margin:2.1rem 0 .4rem;text-wrap:balance}
+  h3{font-family:var(--display);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:1.2rem 0 .45rem}
+  .lead{margin:0 0 .8rem}
+  .after{margin:.7rem 0 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.8rem 1.1rem}
+  .card ul,.card ol{margin:0;padding-left:1.2rem}
+  .card li{margin:.35rem 0}
+  .card li::marker{color:var(--accent);font-weight:600}
+
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:.8rem}
+  .two .card p{margin:.2rem 0 0}
+  .name{font-family:var(--display);font-weight:700;font-size:1.02rem;margin:0}
+
+  .example{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--warm);border-radius:0 10px 10px 0;padding:.85rem 1.1rem}
+  .example .label{color:var(--warm)}
+  .example ol{margin:.4rem 0 0;padding-left:1.2rem}
+  .example li{margin:.3rem 0}
+  .example p:last-child{margin-bottom:0}
+
+  .steps{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+  .steps li{display:grid;grid-template-columns:2rem 1fr;gap:0 .6rem;padding:.7rem 1.1rem;border-bottom:1px solid var(--line)}
+  .steps li:last-child{border-bottom:0}
+  .steps .n{font-family:var(--display);font-weight:700;font-size:1.2rem;line-height:1.3;color:var(--accent);font-variant-numeric:tabular-nums}
+  .steps p{margin:.1rem 0 0}
+
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{border-collapse:collapse;width:100%;min-width:620px;font-size:.92rem}
+  th,td{text-align:left;vertical-align:top;padding:.6rem .8rem;border-bottom:1px solid var(--line)}
+  thead th{font-family:var(--display);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  tbody th{font-weight:600;width:25%}
+  tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+
+  .prompts{display:grid;gap:.6rem}
+  .prompts div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.7rem 1.1rem}
+  .prompts .when{color:var(--muted);font-size:.85rem;margin:0 0 .3rem}
+  .prompts blockquote{margin:0;background:var(--accent-soft);border-radius:6px;padding:.5rem .7rem}
+
+  code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+  footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+  @media print{body{background:#fff}.card,.example,.steps li,.prompts div,tr{break-inside:avoid}}
+
+  pre{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.8rem 1.1rem;overflow-x:auto;margin:0;font-size:.88rem;line-height:1.5}
+  pre code{overflow-wrap:normal;font-size:inherit}
+  .pic{padding:.8rem}
+  .pic svg{display:block;width:100%;min-width:700px;height:auto;font-family:var(--body)}
+  .pic .box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+  .pic .acs{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+  .pic text{text-anchor:middle;fill:var(--fg)}
+  .pic .t{font-size:14px;font-weight:600}
+  .pic .s{font-size:12px;fill:var(--muted)}
+  .pic .ln{fill:none;stroke:var(--accent);stroke-width:1.6}
+  .pic .tip{fill:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <p class="label">Azure Communication Services</p>
+  <h1>How ACS was used</h1>
+  <p>In this demo, Azure Communication Services (ACS) is the phone line. It owns the toll-free number, tells my service that a call is coming in, carries the sound both ways, and hangs up. It does not understand speech, decide anything about the account, or send the code. The new password is typed into a web page that ACS has no part in.</p>
+  <dl>
+    <dt>ACS features</dt><dd>Call Automation, two-way Audio Streaming, and one toll-free number</dd>
+    <dt>SDK</dt><dd><code>Azure.Communication.CallAutomation</code> 1.6.1 for .NET</dd>
+    <dt>Access</dt><dd>The service's managed identity. No ACS key is configured.</dd>
+    <dt>Checked</dt><dd>The code at the pinned commit <code>1191a09</code> and the settings in Azure, December 15, 2026</dd>
+  </dl>
+  <ul class="topics">
+    <li><a href="#picture">1. Where ACS sits</a></li>
+    <li><a href="#call">2. One call, step by step</a></li>
+    <li><a href="#used">3. Used and not used</a></li>
+    <li><a href="#azure">4. Set-up in Azure</a></li>
+    <li><a href="#secure">5. How it is secured</a></li>
+    <li><a href="#wrong">6. When something goes wrong</a></li>
+    <li><a href="#tested">7. What has been tested</a></li>
+    <li><a href="#next">8. What I would change</a></li>
+    <li><a href="#code">9. Code and sources</a></li>
+  </ul>
+</header>
+
+<h2 id="picture">1. Where ACS sits</h2>
+<p class="lead">ACS sits between the telephone network and my service. The AI voice is a separate Azure service, and the two never talk to each other directly.</p>
+<div class="scroll pic">
+<svg viewBox="0 0 880 340" role="img" aria-labelledby="pt pd">
+  <title id="pt">Where ACS sits in a call</title>
+  <desc id="pd">The caller's phone connects to ACS. ACS announces the call to the voice service through Event Grid, then exchanges audio with it directly. The voice service exchanges audio with Azure Voice Live. The caller's browser reaches the voice service over HTTPS without ACS.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="tip"/></marker>
+  </defs>
+  <rect class="box" x="10" y="130" width="140" height="70" rx="8"/><text class="t" x="80" y="161">Caller's phone</text><text class="s" x="80" y="181">dials the number</text>
+  <rect class="box acs" x="250" y="120" width="160" height="90" rx="8"/><text class="t" x="330" y="153">ACS</text><text class="s" x="330" y="174">toll-free number</text><text class="s" x="330" y="191">Call Automation</text>
+  <rect class="box" x="520" y="120" width="160" height="90" rx="8"/><text class="t" x="600" y="153">My voice service</text><text class="s" x="600" y="174">runs the call and</text><text class="s" x="600" y="191">the password reset</text>
+  <rect class="box" x="760" y="130" width="110" height="70" rx="8"/><text class="t" x="815" y="161">Voice Live</text><text class="s" x="815" y="181">the AI voice</text>
+  <rect class="box" x="395" y="14" width="140" height="50" rx="8"/><text class="t" x="465" y="44">Event Grid</text>
+  <rect class="box" x="10" y="266" width="140" height="60" rx="8"/><text class="t" x="80" y="292">Caller's browser</text><text class="s" x="80" y="311">password typed here</text>
+
+  <path class="ln" d="M153 165H247" marker-start="url(#a)" marker-end="url(#a)"/><text class="s" x="200" y="155">phone line</text>
+  <path class="ln" d="M330 120V39H392" marker-end="url(#a)"/><text class="s" x="322" y="84" style="text-anchor:end">1. call coming in</text>
+  <path class="ln" d="M535 39H600V117" marker-end="url(#a)"/><text class="s" x="610" y="84" style="text-anchor:start">2. passed to the service</text>
+  <path class="ln" d="M517 148H413" marker-end="url(#a)"/><text class="s" x="465" y="140">3. answer</text>
+  <path class="ln" d="M413 182H517" marker-start="url(#a)" marker-end="url(#a)"/><text class="s" x="465" y="200">4. audio</text>
+  <path class="ln" d="M683 165H757" marker-start="url(#a)" marker-end="url(#a)"/><text class="s" x="720" y="155">audio</text>
+  <path class="ln" d="M153 296H600V213" marker-end="url(#a)"/><text class="s" x="376" y="286">HTTPS, no ACS on this path</text>
+</svg>
+</div>
+
+<h2 id="call">2. One call, step by step</h2>
+<ol class="steps">
+  <li><span class="n">1</span><div><b>The caller dials the number.</b><p>ACS receives the call and raises an event called <code>IncomingCall</code>. Azure Event Grid delivers it to a web address on my service.</p></div></li>
+  <li><span class="n">2</span><div><b>My service checks the event.</b><p>It checks the shared secret, records the event's id so that a repeat does nothing, opens a recovery session, and makes sure there is room for another call.</p></div></li>
+  <li><span class="n">3</span><div><b>My service answers.</b><p>One request to ACS answers the call. It also tells ACS where to send call events and where to open the audio connection.</p></div></li>
+  <li><span class="n">4</span><div><b>ACS opens the audio connection.</b><p>This is a WebSocket. The caller's voice and keypad presses arrive on it, and the AI's voice goes back on it. The sound format is the same on both sides (24 kHz, 16-bit, mono), so nothing is converted.</p></div></li>
+  <li><span class="n">5</span><div><b>The conversation runs.</b><p>My service passes the sound between ACS and Voice Live. If the caller speaks over the AI, my service sends ACS a "stop audio" message, so the caller is not talked over.</p></div></li>
+  <li><span class="n">6</span><div><b>The call ends.</b><p>Once the goodbye has finished playing, my service asks ACS to hang up for everyone. If the caller hangs up first, ACS sends <code>CallDisconnected</code> and the session is closed.</p></div></li>
+</ol>
+
+<h3>The request that answers the call</h3>
+<pre><code>var answer = new AnswerCallOptions(context, new Uri($"{origin}/api/calls/callbacks/{session.Id}"))
+{
+    MediaStreamingOptions = new MediaStreamingOptions(MediaStreamingAudioChannel.Mixed)
+    {
+        TransportUri = /* wss://{origin}/ws/audio/{session.Id} */,
+        MediaStreamingContent = MediaStreamingContent.Audio,
+        StartMediaStreaming = true,
+        EnableBidirectional = true,            // the AI's voice goes back into the call
+        AudioFormat = AudioFormat.Pcm24KMono,  // the format Voice Live uses
+        EnableDtmfTones = true,                // keypad presses arrive with the audio
+    },
+};
+await client.AnswerCallAsync(answer, ct);</code></pre>
+<p class="after">Shortened from <code>VoiceModule.cs</code>; the comments are added here. The service makes only two other requests to ACS: reject a call, and hang up.</p>
+
+<h2 id="used">3. Used and not used</h2>
+<div class="scroll"><table>
+  <thead><tr><th>ACS feature</th><th>Used</th><th>How, or what does the job instead</th></tr></thead>
+  <tbody>
+    <tr><th>Phone number</th><td>Yes</td><td>One toll-free number for incoming calls. It could also place calls, but the service has no code that does.</td></tr>
+    <tr><th>Call Automation</th><td>Yes</td><td>Answer, reject as busy, and hang up.</td></tr>
+    <tr><th>Audio Streaming</th><td>Yes</td><td>Both directions, over one WebSocket for each call.</td></tr>
+    <tr><th>Keypad presses (DTMF)</th><td>Yes</td><td>The caller can key in the account identifier or the code instead of saying it.</td></tr>
+    <tr><th>Play and Recognize prompts</th><td>No</td><td>Voice Live listens and speaks, so ACS only carries the sound.</td></tr>
+    <tr><th>SMS</th><td>No</td><td>The number has no SMS capability. The code and link go to a stand-in inbox page.</td></tr>
+    <tr><th>Email</th><td>No</td><td>The same stand-in inbox.</td></tr>
+    <tr><th>Call Recording</th><td>No</td><td>No audio is stored. The demo keeps a redacted transcript in memory only, made by the speech service and not by ACS.</td></tr>
+    <tr><th>Call transfer</th><td>No</td><td>Asking for a person creates a ticket. The call is not passed to anyone.</td></tr>
+    <tr><th>Chat, Rooms, WhatsApp, Job Router</th><td>No</td><td>Not needed for this exercise.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="azure">4. Set-up in Azure</h2>
+<p class="lead">All of it was set up by hand, in a resource group that holds only this demo.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Part</th><th>Setting</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><th>ACS resource</th><td>One, with its data location in the United States</td><td>Holds the phone number and handles the calls.</td></tr>
+    <tr><th>Phone number</th><td>Toll-free, $2 a month</td><td>The monthly price is the one Azure shows on the number. Call minutes and audio are charged separately.</td></tr>
+    <tr><th>Event Grid subscription</th><td><code>IncomingCall</code> events only, three delivery attempts, two-minute lifetime</td><td>A call rings for about 30 seconds, so a late event is of no use.</td></tr>
+    <tr><th>Access role</th><td>Contributor, on this one ACS resource</td><td>Lets the service answer and hang up without a key. It is broader than needed; see section 8.</td></tr>
+  </tbody>
+</table></div>
+
+<h3>The ACS settings on the service</h3>
+<div class="scroll"><table>
+  <thead><tr><th>Setting</th><th>What it is for</th></tr></thead>
+  <tbody>
+    <tr><th><code>Voice__AcsEndpoint</code></th><td>The address of the ACS resource.</td></tr>
+    <tr><th><code>Voice__AcsResourceId</code></th><td>Used to check that callbacks and audio really come from this ACS resource.</td></tr>
+    <tr><th><code>Voice__PublicBaseUrl</code></th><td>The address ACS calls back to.</td></tr>
+    <tr><th><code>Voice__EventGridSecret</code></th><td>The shared secret on incoming-call events. Stored as a secret, never in the repository.</td></tr>
+  </tbody>
+</table></div>
+<p class="after">Without these settings and the Voice Live address, the service still starts and serves the web form. It just takes no calls.</p>
+
+<h2 id="secure">5. How it is secured</h2>
+<div class="card"><ul>
+  <li><b>Incoming-call events</b> must carry the shared secret. A request without it is refused, and the body is limited to 64 KB.</li>
+  <li><b>Call events and the audio connection</b> must carry a token signed by ACS and issued for this ACS resource. Anything else is refused.</li>
+  <li><b>Requests to ACS</b> use the managed identity, so there is no ACS key to leak.</li>
+  <li><b>The caller's phone number is never read.</b> A number can be faked, so it proves nothing about who is calling.</li>
+  <li><b>One audio connection for each call.</b> A second one for the same call is refused.</li>
+  <li><b>Nothing said on the call is written to the log.</b> The log holds session ids, results and counts.</li>
+</ul></div>
+
+<h2 id="wrong">6. When something goes wrong</h2>
+<div class="scroll"><table>
+  <thead><tr><th>If this happens</th><th>The service does this</th></tr></thead>
+  <tbody>
+    <tr><th>The same call event arrives twice</th><td>The second one does nothing.</td></tr>
+    <tr><th>20 calls are already running</th><td>The next call is declined as busy, rather than making every call worse.</td></tr>
+    <tr><th>ACS cannot answer the call</th><td>The session is closed and its place is freed.</td></tr>
+    <tr><th>The audio connection drops</th><td>The call is hung up and the session is told that it ended.</td></tr>
+    <tr><th>Voice Live fails during a call</th><td>The call is hung up with no explanation to the caller. There is no backup voice.</td></tr>
+    <tr><th>The service restarts during a call</th><td>The sound is lost. If the session was kept, the service hangs up the silent call about a minute later and finishes the ticket. The hosted demo keeps its sessions only until it is replaced.</td></tr>
+    <tr><th>A call goes on too long</th><td>At 25 minutes the caller is told, and the call is ended.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="tested">7. What has been tested</h2>
+<div class="two">
+  <div class="card">
+    <p class="name">With real phone calls through ACS</p>
+    <p>21 calls, all on earlier builds. They covered the whole journey by voice and by keypad, the locked account, two wrong codes, a request for a person, and callers hanging up part way.</p>
+    <p>ACS's events, its signed tokens and the two-way audio all worked on these calls.</p>
+  </div>
+  <div class="card">
+    <p class="name">Without ACS</p>
+    <p>The spoken calls in the attack plan use a synthesized caller on a test connection. It runs the same call code and the same message format, but no phone line and no ACS.</p>
+    <p>Automated tests also check that requests without the secret or the ACS token are refused.</p>
+  </div>
+</div>
+<p class="after"><b>Not seen on a real phone call:</b> a call on the current build (<code>1191a09</code>), two phone calls at the same time, a call declined as busy, and a caller speaking over the AI. This is the position on December 15, 2026.</p>
+
+<h2 id="next">8. What I would change</h2>
+<div class="card"><ul>
+  <li><b>A narrower role.</b> Contributor lets the service do more to the ACS resource than answer and hang up. A custom role should allow only what it uses.</li>
+  <li><b>Stronger protection on incoming events.</b> Event Grid can sign in with Microsoft Entra instead of a shared secret.</li>
+  <li><b>More than one copy of the service,</b> with a shared database, so that a restart does not drop a live call.</li>
+  <li><b>A plan for September 30, 2028.</b> Microsoft retires ACS as a standalone product on that date. Only a small part of the code talks to ACS: one file to answer, reject and hang up, and one for the audio messages. The recovery rules do not depend on it. <a href="Step%2010-%20What%20can%20replace%20ACS.html">Step 10</a> covers what could take its place.</li>
+</ul></div>
+
+<h2 id="code">9. Code and sources</h2>
+<div class="card"><ul>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/src/VoiceReset.Api/Voice/VoiceModule.cs">VoiceModule.cs</a>: incoming calls, answering, call events, tokens and hanging up</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/src/VoiceReset.Api/Voice/CallBridge.cs">CallBridge.cs</a>: the sound and keypad presses between ACS and Voice Live</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/src/VoiceReset.Api/Voice/VoiceOptions.cs">VoiceOptions.cs</a>: every setting, with its default</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/tests/VoiceReset.Tests/TelephonyHostTests.cs">TelephonyHostTests.cs</a>: the checks on events, callbacks and the audio connection</li>
+  <li><a href="Step%203-%20Setup%20notes.html">Step 3- Setup notes</a>: the full set-up, limits and the log of every real call</li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/call-automation/call-automation">Microsoft: Call Automation overview</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/call-automation/audio-streaming-concept">Microsoft: Audio Streaming</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/how-tos/call-automation/secure-webhook-endpoint">Microsoft: securing the callback address</a></li>
+</ul></div>
+
+<footer>How ACS was used · Andrew Ahr · December 15, 2026</footer>
+</div>
+</body>
+</html>

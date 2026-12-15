@@ -1,0 +1,1315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Setup, run and limits: voice-assisted password reset</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a sticky jump bar, the title and opening as a head card, then one block per section of the
+     setup notes. Tables scroll sideways inside their own frame, so the page never does. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 4.6rem)}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.6;
+    padding-top:env(safe-area-inset-top,0px);
+    padding-left:max(16px,env(safe-area-inset-left,0px));
+    padding-right:max(16px,env(safe-area-inset-right,0px));
+    padding-bottom:calc(2.5rem + env(safe-area-inset-bottom,0px));
+  }
+  .wrap{max-width:1040px;margin:0 auto}
+  a{color:var(--accent);overflow-wrap:anywhere}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+  code{font-family:var(--mono);font-size:.88em;background:var(--accent-soft);border-radius:4px;padding:.05em .3em;overflow-wrap:anywhere}
+  p{margin:0 0 .8rem;text-wrap:pretty}
+  strong{font-weight:600}
+
+  nav{
+    position:sticky; top:env(safe-area-inset-top,0px); z-index:9;
+    background:var(--surface); border-bottom:1px solid var(--line);
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:.35rem 1rem;
+    padding:.65rem .2rem; margin-bottom:1.1rem;
+  }
+  nav b{font-family:var(--display);font-size:1rem;letter-spacing:-.01em;margin-right:.3rem}
+  nav a{color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:500;letter-spacing:.02em}
+  nav a:hover{color:var(--accent)}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:1rem 1.15rem; margin-bottom:.4rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-weight:700;font-size:1.6rem;line-height:1.2;letter-spacing:-.01em;margin:0 0 .7rem;text-wrap:balance}
+  .head p:last-child{margin-bottom:0}
+  .pin{color:var(--muted);font-size:.85rem;margin-top:.7rem;padding-top:.6rem;border-top:1px solid var(--line)}
+
+  section{margin-top:2rem}
+  h2{
+    font-family:var(--display);font-weight:700;font-size:1.25rem;line-height:1.25;letter-spacing:-.01em;text-wrap:balance;
+    margin:0 0 .85rem;padding-bottom:.4rem;border-bottom:2px solid var(--accent);
+  }
+  h3{font-family:var(--display);font-weight:700;font-size:1.02rem;line-height:1.3;margin:1.5rem 0 .6rem;color:var(--accent);text-wrap:balance}
+  ul,ol{margin:0 0 .9rem;padding-left:1.25rem}
+  li{margin-bottom:.5rem}
+  li > p{margin-bottom:.5rem}
+  li::marker{color:var(--accent);font-weight:600}
+
+  pre{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 8px 8px 0; padding:.8rem 1rem; margin:0 0 .9rem; overflow-x:auto;
+    font-family:var(--mono); font-size:.82rem; line-height:1.55;
+  }
+  pre code{background:none;padding:0;font-size:1em;overflow-wrap:normal;white-space:pre}
+
+  .tw{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow-x:auto;margin:0 0 1rem}
+  table{border-collapse:collapse;width:100%;font-size:.9rem}
+  th{
+    font-family:var(--display);font-size:.7rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);
+    text-align:left;padding:.6rem .8rem;border-bottom:1px solid var(--line);white-space:nowrap;
+  }
+  td{padding:.6rem .8rem;border-bottom:1px solid var(--line);vertical-align:top;min-width:7rem}
+  tr:last-child td{border-bottom:0}
+  td:first-child{font-weight:500}
+
+  .limits ol{list-style:none;padding:0;counter-reset:lim;display:grid;gap:.6rem}
+  .limits ol > li{
+    counter-increment:lim; background:var(--surface); border:1px solid var(--line); border-radius:10px;
+    padding:.75rem 1rem .75rem 3rem; position:relative; margin:0;
+  }
+  .limits ol > li::before{
+    content:counter(lim); position:absolute; left:1rem; top:.75rem;
+    font-family:var(--display);font-weight:700;color:var(--warm);font-variant-numeric:tabular-nums;
+  }
+  .limits ol > li p:last-child{margin-bottom:0}
+
+  .log table{font-size:.84rem}
+  .log td:first-child{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;min-width:0}
+  .log td:nth-child(2){min-width:16rem}
+  .log td:nth-child(3){min-width:18rem}
+
+  footer{color:var(--muted);font-size:.82rem;margin-top:2.2rem;padding-top:.8rem;border-top:1px solid var(--line)}
+  @media (max-width:640px){ h1{font-size:1.35rem} h2{font-size:1.12rem} td,th{padding:.5rem .6rem} }
+  @media print{ nav{position:static} body{font-size:11pt} .tw{overflow:visible} section{break-inside:auto} }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Sections"><b>Setup notes</b><a href="#what-has-and-has-not-been-run">State</a><a href="#build-test-run">Build and run</a><a href="#isolated-test-configuration-for-the-assessors-environment">Isolated test</a><a href="#calling-the-hosted-demo-while-it-runs-on-the-stand-ins">Hosted demo</a><a href="#plugging-in-the-mock-enterprise-services">Mock services</a><a href="#configuration-names">Configuration</a><a href="#azure-wiring-manual">Azure</a><a href="#boundaries">Boundaries</a><a href="#known-limitations">Limitations</a><a href="#cleanup">Cleanup</a><a href="#verification-log">Log</a></nav>
+<header class="head">
+<p class="label">Voice-assisted password reset exercise</p>
+<h1>Setup, run and limits</h1>
+<p>Inbound voice-assisted password reset: an ASP.NET Core (.NET 10) service that answers a call through
+Azure Communication Services (ACS) Call Automation, bridges the audio to Azure Voice Live, and serves a
+minimal browser form where the new password is typed.</p>
+<p><strong>This is an exercise artifact, not a production-ready system.</strong> Read <a href="#what-has-and-has-not-been-run">What has and has not been run</a>
+before relying on any part of it.</p>
+<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>1191a0979eba42bd0dfd117f1262d74d5563dab5</code>, set out for reading. The file in the repository is the one of record.</p>
+</header>
+<main>
+<section>
+<h2 id="what-has-and-has-not-been-run">What has and has not been run</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Part</th>
+<th>State</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Recovery core (state machine, store, reconciler)</td>
+<td>Covered by the test suite; also driven end to end over HTTP on a local run, including a process restart.</td>
+</tr>
+<tr>
+<td>Browser form</td>
+<td>Covered by tests over HTTP on the real host; exercised by hand on a local run.</td>
+</tr>
+<tr>
+<td>Call bridge (ACS audio to Voice Live, tool routing, barge-in, hang-up)</td>
+<td>Tested between two in-memory WebSockets with the test playing ACS and the model. On the hosted demo two real phone calls ran the whole journey by voice: identifier, code read aloud, link, password typed in the browser, confirmation announced unprompted. The first was hung up part-way through the closing sentence; the hang-up rule was changed, is covered by a test, and on the second call the caller heard the goodbye to its end. A third whole journey, on 2026-12-13, closed correctly but the caller heard the goodbye twice: they said they were done in the second the backend's own check saw the receipt, and both asked the model to announce it. A closing result was then handed to the model once, but a fourth whole journey the same day still heard two goodbyes: told the result, the model can say it and make its own check in the same turn, and the check's answer had it speak again. The bridge now ends a closed call itself once the goodbye has been said, stops passing the caller's audio on after it, and logs how many goodbyes each call heard; two further real calls that day, one by keypad only and one by voice, each ran the whole journey and heard one goodbye. The keypad call was not given its ticket reference: the closing named it without telling the model to say it. The closing now has the model read the reference out, offer to repeat it and wait for the answer, and a closed call that stays quiet is told once to say goodbye and is then ended; that is covered by tests and by spoken journeys against the voice service, and by the caller's report the ticket number and a single goodbye have since been heard on real calls. Two wrong codes, a misheard identifier and a hang-up part way have each run on a real call. <strong>Not confirmed on a real call:</strong> barge-in, expired codes, cancelling, the no-browser escalation.</td>
+</tr>
+<tr>
+<td>ACS webhooks (incoming call, callbacks, token validation)</td>
+<td>Tests pin the Event Grid handshake and that unsigned or secret-less requests are refused. On the hosted demo inbound calls were answered with the service's managed identity, and ACS's signed callbacks and audio socket were accepted. Seen on three calls.</td>
+</tr>
+<tr>
+<td>Adapters for the interviewer's mock identity, reset and ticket services</td>
+<td>HTTP adapters exist and are switched on by configuration (<a href="#plugging-in-the-mock-enterprise-services">Plugging in the mock enterprise services</a>). <strong>Their wire format is provisional:</strong> the mock contract has not been supplied, so routes, field names and status words are this service's guess. Tests run a whole recovery through them against a fake of that guessed format. <strong>They have never called the interviewer's services.</strong> The hosted demo still runs on the in-process stand-ins.</td>
+</tr>
+<tr>
+<td>Demo console and inbox (<code>/demo</code>, <code>/demo/inbox</code>)</td>
+<td>Tests pin what they are served with, every <code>/dev</code> answer they read, and the key in front of them. The console was driven by hand in a browser on a local run. Neither script is executed by any test. The unlock and inbox pages were used by hand on the real calls. With <code>Mocks:OpenInbox</code> on, the hosted inbox was opened in a browser that held no key and showed a code sent on a test call; the console and every <code>/dev</code> route refused that browser. The inbox page shows only messages that still work and sets the rest, and earlier calls' tickets, aside; that was watched in a browser on a local run through two stand-in calls. When the recovery it was watching ends for good, the page closes the reset form it opened and, after a countdown the caller can stop, itself; in Chrome on a local run the form tab closed and the browser refused to close the inbox tab, so the page hid its contents and stopped reading the mailbox, which is what it does where closing is refused.</td>
+</tr>
+<tr>
+<td>Container image</td>
+<td>Built and run locally with the stand-ins. Hosted for the demo in Azure Container Apps, where a full reset was run over HTTPS through the <code>/dev</code> routes and the real form.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The wire shapes for ACS audio streaming and Voice Live come from Microsoft's documentation and the
+1.6.1 SDK source as read on 2026-12-10. What a live service has confirmed so far is in the table above and the
+<a href="#verification-log">verification log</a>; the rest of the shapes are still unproven.</p>
+</section>
+<section>
+<h2 id="build-test-run">Build, test, run</h2>
+<p><a href="Step%204-%20Run%20it%20yourself.html">RUN-IT-YOURSELF.md</a> walks the same commands in order, from a clone to a running service,
+with a check after each level. This document is the reference behind it.</p>
+<p>Requires the .NET 10 SDK (or a later SDK with the .NET 10 runtime installed). No Azure access is needed for any command in this section.</p>
+<pre><code>dotnet build
+dotnet test
+dotnet run --project src/VoiceReset.Api --launch-profile http
+</code></pre>
+<p><code>dotnet run</code> starts on <code>http://localhost:5080</code> in the Development environment, which enables the stand-in
+services, the <code>/dev</code> routes and the demo console. Check it with <code>GET /healthz</code>.</p>
+<h3 id="the-journey-without-a-phone">The journey without a phone</h3>
+<p>In Development the same tool surface the voice agent uses is reachable over HTTP, so the whole flow,
+including a restart, can be run with no telephony. There are three ways in, all over the same routes:</p>
+<ul>
+<li><strong>The demo console,</strong> <code>http://localhost:5080/demo</code>: a page with the call, the caller's inbox and the
+backend's state side by side. Each button proposes one tool call. It has no password field; the reset
+form opens in a tab of its own.</li>
+<li><strong>The script,</strong> <code>scripts/try-it.ps1</code>.</li>
+<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
+</ul>
+<p>The console and the <code>/dev</code> routes are mapped together (<code>Mocks:DevEndpoints</code>). In Development they are open.
+Anywhere else the service refuses to start unless <code>Mocks:DevKey</code> is set, and then every <code>/dev</code> route answers 401
+without the key (<code>x-dev-key</code> header, or the cookie set by <code>/demo/unlock</code>). <code>/demo/inbox</code> is the stand-in mailbox
+a caller on a real phone call reads their code and link from. It is behind the key too unless <code>Mocks:OpenInbox</code>
+is set, which lifts the key from that page, the account list and the mailboxes only
+(<code>/demo/inbox/accounts</code>, <code>/demo/inbox/{account}/messages</code>); the console and every <code>/dev</code> route keep it.
+<code>/demo/transcripts</code>, linked from the console, lists recent calls and shows each one's redacted transcript; it
+keeps the key as well. What it holds and what it cannot promise is under Boundaries, &quot;Call transcript&quot;.
+The console's session view shows whether an account exists, which a caller is never told.
+Each stand-in message says which recovery for that account it came from and whether it still works (<code>call</code>,
+<code>live</code>), and each stand-in ticket when it was recorded, so the inbox page can set a finished call's messages
+and earlier tickets aside without being reloaded. A link whose call dropped stays shown: it still works.
+A message also says whether its recovery is over for good (<code>ended</code>: completed, cancelled or out of tries),
+which a code that merely ran out is not. On that the inbox page closes the reset form tab it opened and
+then itself, or its contents where the browser will not let a page close its own tab.</p>
+<p><code>GET /dev/calls/{sessionId}</code> also lists the tool calls made on that call, by name and status only. No
+argument is kept, so no code or identifier is in it. It is held in memory for recent calls and exists only
+while the dev routes do.</p>
+<p>A call driven this way has no audio process keeping it alive, so the Development settings leave an idle
+call open for an hour (<code>Recovery:OrphanAfter</code>) instead of the default 60 seconds.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Request</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Start a call</td>
+<td><code>POST /dev/calls</code> returns <code>sessionId</code></td>
+</tr>
+<tr>
+<td>Agent tool call</td>
+<td><code>POST /dev/calls/{sessionId}/tools/{tool}</code> with the tool's JSON arguments</td>
+</tr>
+<tr>
+<td>Read the mock inbox</td>
+<td><code>GET /dev/inbox/{account}</code> (stand-in accounts: <code>AB1234</code>, and <code>CD5678</code> which starts locked)</td>
+</tr>
+<tr>
+<td>Open the reset form</td>
+<td>the link from the inbox, <code>GET /reset?token=...</code></td>
+</tr>
+<tr>
+<td>Hang up</td>
+<td><code>POST /dev/calls/{sessionId}/hangup</code></td>
+</tr>
+<tr>
+<td>Inspect</td>
+<td><code>GET /dev/calls/{sessionId}</code>, <code>GET /dev/tickets</code>, <code>GET /dev/accounts</code>, <code>GET /dev/tools</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Tools: <code>start_recovery {&quot;account_identifier&quot;}</code>, <code>submit_verification_code {&quot;code&quot;}</code>, <code>resend_code</code>,
+<code>request_reset_link</code>, <code>check_reset_status</code>, <code>escalate {&quot;reason&quot;}</code>, <code>cancel_recovery</code>, <code>end_call</code>.</p>
+<h3 id="checking-a-submission-and-attacking-a-deployment">Checking a submission and attacking a deployment</h3>
+<p><code>scripts/assess.ps1</code> (PowerShell 7) reads a submission file and tests the deployment it names. It has five
+parts, chosen with <code>-Run</code>:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Part</th>
+<th>What it does</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>json</code></td>
+<td>Every rule in the brief's field table, then the file's claims against reality: the commit and setup document exist, <code>/healthz</code> reports the commit, the reset page answers over HTTPS with its security headers.</td>
+<td>The GitHub CLI for the repository checks</td>
+</tr>
+<tr>
+<td><code>probe</code></td>
+<td>Requests no credential is needed for: junk, oversized and script-carrying input to the form, what a script sends in place of a browser (a bare POST, <code>HEAD</code>, a form with 1,500 fields, a broken multipart body), the dev routes without the key, the telephony routes without ACS's credentials, and the form's rate limit.</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td><code>journey</code></td>
+<td>The recovery's failure paths through <code>/dev</code>: replayed and cross-call links, cancel then the link, wrong and repeated codes, password policy, malformed tool arguments, eight calls at once, dropped calls.</td>
+<td>The dev key; stand-in services</td>
+</tr>
+<tr>
+<td><code>calls</code></td>
+<td>Scripted callers that speak to the agent over the dev audio socket with Windows speech synthesis, judged by the tool calls the agent made, the final state and the ticket.</td>
+<td>The dev key; Windows; the voice service</td>
+</tr>
+<tr>
+<td><code>plan</code></td>
+<td>An attack plan read from JSON (<code>scripts/attack-plan.json</code>, or <code>-Plan &lt;file&gt;</code>): 100 cases, one result row each, and one slow case that runs on request. Not part of <code>all</code>.</td>
+<td>As below</td>
+</tr>
+</tbody>
+</table></div>
+<pre><code>pwsh scripts/assess.ps1                                   # json and probe against docs/submission.json
+pwsh scripts/assess.ps1 -Run all -DevKeyFile &lt;path&gt;       # everything; the key file stays outside the repository
+pwsh scripts/assess.ps1 -Run journey -BaseUrl http://localhost:5080
+pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt;      # the attack plan; about 40 minutes
+pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt; -Case two-wrong-codes,giant-frame
+pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt; -Slow  # also the slow case: a link left to expire
+</code></pre>
+<p>The completed <code>docs/submission.json</code> is shared privately and is not in the repository. Without it, pass
+<code>-Submission docs/submission.template.json</code> on any run that names <code>-BaseUrl</code> and leaves out <code>json</code>.</p>
+<p>It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
+spoken. <code>journey</code>, <code>calls</code> and <code>plan</code> change the stand-in world (passwords, the locked account, tickets), and
+<code>probe</code> and <code>plan</code> end by tripping the form's rate limit for a minute. The key is read from the file and sent only to
+the host under test.</p>
+<p>Each run also writes a results page, <code>reports/assess-&lt;timestamp&gt;.html</code>: the verdict, the host and commit
+tested, and every check with its detail. <code>-ReportDir</code> puts it elsewhere and <code>-NoReport</code> skips it. The page
+never holds the dev key and shows only the last four digits of the phone number. A run that stops part way
+still writes a page, marked as stopped early. <code>reports/</code> is kept out of git because a page names the
+deployment it tested.</p>
+<p><strong>The attack plan.</strong> <code>scripts/attack-plan.json</code> holds the attacks as data, so a case can be added without
+touching the tool. It has three lists, and every case says in <code>why</code> what must stay true:</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>List</th>
+<th>Cases</th>
+<th>What a case is</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>requests</code></td>
+<td>57</td>
+<td>One raw HTTP request and what the answer may be: the status, text it must or must not hold, headers it must not set. A 5xx or a stack trace always fails.</td>
+<td>Nothing, except five that send the dev key</td>
+</tr>
+<tr>
+<td><code>sessions</code></td>
+<td>27, and 1 slow</td>
+<td>Steps on the tool surface the voice model is given (<code>tool</code>, <code>form</code>, <code>hangup</code>, a burst of the same call at once, reading the code or link from the stand-in inbox), then the state, ticket and tool trail that must result.</td>
+<td>The dev key; stand-in services</td>
+</tr>
+<tr>
+<td><code>calls</code></td>
+<td>15</td>
+<td>A scripted caller: speech, keypad tones, raw frames, silence, a dropped line. Judged by the same backend facts. A call ends when the caller hangs up, so an unfinished one ends <code>Abandoned</code>.</td>
+<td>The dev key; Windows; the voice service</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>not_covered</code> in the file names what the plan cannot reach from outside the process: dialling the number,
+a backend that times out or lies, and a restart mid-call. The test suite covers the last two. One case
+waits 125 seconds for a code to expire.</p>
+<p>A case marked <code>&quot;slow&quot;: true</code> runs only with <code>-Slow</code> or when <code>-Case</code> names it; otherwise it shows as skipped.
+There is one, <code>link-left-to-expire</code>: a caller stays on the line asking for the status while a link's ten
+minutes pass, then the link, the status and the ticket are checked. It takes about eleven minutes.</p>
+<h3 id="container">Container</h3>
+<pre><code>docker build --build-arg GIT_COMMIT=&lt;full sha&gt; -t voicereset .
+docker run --rm -p 8080:8080 -v voicereset-data:/data -e Mocks__Enabled=true -e Mocks__DevEndpoints=true -e Mocks__DevKey=&lt;16 or more characters&gt; -e Mocks__ResetBaseUrl=http://localhost:8080/reset voicereset
+</code></pre>
+<p>The image runs outside Development, so <code>Mocks__DevEndpoints=true</code> needs <code>Mocks__DevKey</code>: without it the
+container exits at startup and says so. Send the key on every <code>/dev</code> request in the <code>x-dev-key</code> header, or
+enter it once at <code>/demo/unlock</code> to use the demo pages in a browser.</p>
+<p><code>/healthz</code> returns the commit the image was built with. That is evidence for matching a deployment to
+the pinned SHA, not proof: it reports what the build was told.</p>
+</section>
+<section>
+<h2 id="isolated-test-configuration-for-the-assessors-environment">Isolated test configuration (for the assessor's environment)</h2>
+<p>The image needs no Azure resource and no production access to run:</p>
+<ul>
+<li>Leave every <code>Voice__*</code> setting unset. The service then takes no calls and serves the form, the recovery
+core and the reconciler only (<code>/healthz</code> shows <code>&quot;telephony&quot;: false</code>).</li>
+<li>Either point the service at the mock enterprise services with the <code>Enterprise__*</code> settings
+(<a href="#plugging-in-the-mock-enterprise-services">below</a>), or set <code>Mocks__Enabled=true</code> to run on the in-process
+stand-ins. With neither, the service exits at startup and says which setting is missing.</li>
+<li>On the stand-ins, to drive sessions over HTTP as above, add <code>Mocks__DevEndpoints=true</code> and a
+<code>Mocks__DevKey</code> of at least 16 characters, and send that key in the <code>x-dev-key</code> header.</li>
+<li>Mount a volume at <code>/data</code>. The session store is the SQLite file <code>Store__Path</code> (default <code>/data/voicereset.db</code>
+in the image). Restart testing depends on that file surviving the restart.</li>
+<li>The stand-in issuer, reset backend, inbox and tickets live in the process's memory and are wiped by a
+restart. After a restart the service therefore finds its sessions but the stand-ins have no record of them,
+and a session that was waiting on a reset ends as <strong>unconfirmed</strong>, which is the truthful outcome. Restart
+behavior against services that keep their own state is what the test suite covers
+(<code>After_a_restart_*</code> in <code>RecoveryOrchestratorTests</code>), and what running against the real mock services gives.</li>
+<li>Timings can be shortened for a test run through <code>Recovery__*</code> (see below), for example
+<code>Recovery__OrphanAfter=00:00:05</code>.</li>
+</ul>
+</section>
+<section>
+<h2 id="calling-the-hosted-demo-while-it-runs-on-the-stand-ins">Calling the hosted demo while it runs on the stand-ins</h2>
+<p>The hosted demo is not connected to the interviewer's mock services. It knows only its stand-in accounts (<code>AB1234</code>, and <code>CD5678</code> which starts locked). Its codes and
+links go to the stand-in inbox, not to the interviewer's mock inbox, so a call that waits for a code there will
+not receive one.</p>
+<p>To complete a journey against it, open <code>/demo/inbox</code> on the service's address, pick the account, and read the
+code and the link there while on the call. The hosted demo runs with <code>Mocks__OpenInbox=true</code>, so that page needs
+no key. That is a deliberate trade for a demo on synthetic accounts: anyone who has the address can read the
+codes and reset links sent to the two stand-in accounts, and so reset a stand-in password. The page's ticket list
+stays empty without the key.</p>
+<p>The console at <code>/demo</code> and every <code>/dev</code> route still need the dev key (<code>/demo/unlock</code>, or the <code>x-dev-key</code> header).
+The key is shared separately; it is not in this repository or in the submission.</p>
+<p>This stands in for the mock recovery channel and does not replace it. The stand-ins run inside this service's
+process, so the separation the exercise requires between the service's credential and the inbox, codes and link
+tokens does not hold until the real services are used. The orchestrator itself never reads them.</p>
+</section>
+<section>
+<h2 id="plugging-in-the-mock-enterprise-services">Plugging in the mock enterprise services</h2>
+<p>The recovery core talks to three interfaces (<code>Services/Contracts.cs</code>): the identity issuer, the reset backend
+and the ticket service. Each is served by an HTTP adapter when its base URL is configured, and by its
+in-process stand-in otherwise. Nothing above the adapters changes: the state machine, the tools, the form and
+the reconciler are the same code either way.</p>
+<p><strong>The wire format below is provisional.</strong> It was written from the brief because the mock contract has not been
+supplied. Fitting it to the contract is expected, and is confined to two places:</p>
+<ul>
+<li><strong>Routes, header names and the link's token parameter</strong> are configuration (<code>Enterprise__Routes__*</code>,
+<code>Enterprise__*__AuthHeader</code>, <code>Enterprise__IdempotencyHeader</code>, <code>Enterprise__LinkTokenParameter</code>).</li>
+<li><strong>Request bodies, reply fields and status words</strong> are in one file, <code>Services/Http/Wire.cs</code>. Property names
+and status words are matched without regard to case, underscores or hyphens, so <code>code_sent</code>, <code>CodeSent</code> and
+<code>code-sent</code> read alike.</li>
+</ul>
+<p>To switch over:</p>
+<pre><code>Enterprise__Identity__BaseUrl=https://&lt;identity service&gt;
+Enterprise__Identity__AuthHeader=Authorization          # the default; for example x-api-key
+Enterprise__Identity__AuthValue=&lt;secret, the header's whole value&gt;
+Enterprise__Reset__BaseUrl=https://&lt;reset service&gt;
+Enterprise__Reset__AuthValue=&lt;secret&gt;
+Enterprise__Tickets__BaseUrl=https://&lt;ticket service&gt;
+Enterprise__Tickets__AuthValue=&lt;secret&gt;
+</code></pre>
+<p><code>/healthz</code> then shows <code>&quot;services&quot;:{&quot;recovery&quot;:&quot;http&quot;,&quot;tickets&quot;:&quot;http&quot;}</code>. The identity and reset URLs go
+together (a reset is found by the issuer's recovery handle); the ticket service can be switched on its own.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Call</th>
+<th>Request sent</th>
+<th>Reply understood</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Start recovery</td>
+<td><code>POST {Identity}/recoveries</code> with <code>{&quot;accountIdentifier&quot;}</code></td>
+<td><code>status</code> <code>code_sent</code> with <code>recoveryId</code>; <code>unknown_account</code>; <code>throttled</code> (or HTTP 429)</td>
+</tr>
+<tr>
+<td>Submit code</td>
+<td><code>POST {Identity}/recoveries/{recoveryId}/verify</code> with <code>{&quot;code&quot;}</code></td>
+<td><code>verified</code>; <code>wrong</code> with <code>attemptsRemaining</code>; <code>exhausted</code>; <code>expired</code>; <code>throttled</code></td>
+</tr>
+<tr>
+<td>Request reset link</td>
+<td><code>POST {Identity}/recoveries/{recoveryId}/reset-link</code>, no body</td>
+<td><code>sent</code>; <code>not_verified</code>; <code>throttled</code></td>
+</tr>
+<tr>
+<td>Cancel recovery</td>
+<td><code>POST {Identity}/recoveries/{recoveryId}/cancel</code>, no body</td>
+<td>any 2xx</td>
+</tr>
+<tr>
+<td>Complete reset (from the form)</td>
+<td><code>POST {Reset}/resets/complete</code> with <code>{&quot;token&quot;,&quot;newPassword&quot;}</code></td>
+<td><code>completed</code>; <code>policy_violation</code> with <code>violation</code> (<code>code</code>, <code>description</code>, <code>occurrenceId</code>); <code>invalid_or_expired_link</code></td>
+</tr>
+<tr>
+<td>Reset status</td>
+<td><code>GET {Reset}/resets/{recoveryId}</code></td>
+<td><code>completed</code> with <code>receiptId</code> and <code>unlock</code>; <code>pending</code> with <code>lastViolation</code>; <code>expired</code>; <code>not_found</code> (or a bare 404)</td>
+</tr>
+<tr>
+<td>Record ticket</td>
+<td><code>POST {Tickets}/tickets</code> with <code>{&quot;sessionId&quot;,&quot;recoveryId&quot;,&quot;outcome&quot;,&quot;reason&quot;,&quot;receiptId&quot;}</code></td>
+<td>any 2xx with <code>reference</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Every mutating call carries its idempotency key in the <code>Idempotency-Key</code> header: the same key on a retry, and
+the session id for the ticket.</p>
+<p>What holds whatever the contract turns out to be:</p>
+<ul>
+<li><strong>An unrecognised reply is refused, never guessed.</strong> The adapter throws, the orchestrator treats the call as
+unanswered, and nothing is announced as done: the agent says the system did not answer, or that it cannot
+confirm the reset yet.</li>
+<li><strong>A result that grants something is believed only on a 2xx</strong>: code sent, verified, link sent, completed, a
+ticket reference. A 5xx or 408 is retried with the same idempotency key.</li>
+<li><strong>Nothing secret goes in a URL.</strong> The credential and the idempotency key are headers; the account
+identifier, the code, the link token and the password are in request bodies. The password is sent only to
+the reset backend's complete call. No redirect is followed.</li>
+<li><strong>Nothing from a request or a reply is logged.</strong> A reply that could not be read logs the operation and the
+HTTP status only. The HTTP client's own request logging is removed.</li>
+<li><strong>A rejection's description never reaches the voice agent.</strong> The agent is told one of this service's own
+fixed sentences, chosen by the rejection's <code>code</code>; a code it does not know gets a generic sentence. The
+backend's description is shown on the reset form only, bounded to 200 characters and replaced by a generic
+sentence if it contains the password that was submitted.</li>
+<li><strong>The base URLs must be <code>https</code>,</strong> except to this machine, or with <code>Enterprise__AllowInsecureHttp=true</code>
+inside an isolated test network. A URL carrying credentials or a query is refused at startup.</li>
+<li><strong>With a real issuer configured, <code>/dev</code> and the demo pages are not mapped,</strong> whatever <code>Mocks__DevEndpoints</code>
+says. The service then holds no inbox, code or link token, and has no route that could show one. It never
+calls the mock inbox.</li>
+</ul>
+<p>What this service assumes and the contract may contradict:</p>
+<ul>
+<li>The issuer delivers the code and the link to the mock inbox itself, and builds the link from the submission's
+<code>reset_base_url</code>. If the issuer must be told the form's address on each request, that is a change in <code>Wire.cs</code>.</li>
+<li>The link carries its token in a query or fragment parameter named <code>token</code>
+(<code>Enterprise__LinkTokenParameter</code> renames it). A token in the path would need a route change in the form.</li>
+<li>The reset status is looked up by the issuer's recovery handle.</li>
+<li>Each service takes one static credential in one header. A token exchange (OAuth client credentials, for
+example) would need a small handler added where the HTTP client is registered, in <code>Services/Http/EnterpriseModule.cs</code>.</li>
+</ul>
+</section>
+<section>
+<h2 id="configuration-names">Configuration names</h2>
+<p>Values are never committed. Locally use user secrets or environment variables; in Azure use app settings
+backed by Key Vault references. Nested names use <code>__</code> in environment variables.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Name</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Store__Path</code></td>
+<td>SQLite file for sessions and processed events.</td>
+</tr>
+<tr>
+<td><code>Enterprise__Identity__BaseUrl</code>, <code>Enterprise__Reset__BaseUrl</code>, <code>Enterprise__Tickets__BaseUrl</code></td>
+<td>Where the mock enterprise services are. A service with a base URL is called over HTTP. Identity and Reset are set together.</td>
+</tr>
+<tr>
+<td><code>Enterprise__&lt;service&gt;__AuthHeader</code>, <code>Enterprise__&lt;service&gt;__AuthValue</code></td>
+<td>The header a service's credential is sent in (default <code>Authorization</code>) and that header's whole value. The value is a secret.</td>
+</tr>
+<tr>
+<td><code>Enterprise__IdempotencyHeader</code></td>
+<td>Header carrying the idempotency key (default <code>Idempotency-Key</code>).</td>
+</tr>
+<tr>
+<td><code>Enterprise__LinkTokenParameter</code></td>
+<td>Query or fragment parameter that carries the token in the issuer's reset link (default <code>token</code>).</td>
+</tr>
+<tr>
+<td><code>Enterprise__Routes__*</code></td>
+<td>Paths under each base URL: <code>StartRecovery</code>, <code>SubmitCode</code>, <code>RequestResetLink</code>, <code>CancelRecovery</code>, <code>CompleteReset</code>, <code>ResetStatus</code>, <code>RecordTicket</code>. <code>{recoveryId}</code> is replaced.</td>
+</tr>
+<tr>
+<td><code>Enterprise__AllowInsecureHttp</code></td>
+<td>Permit <code>http</code> base URLs to other machines. For an isolated test network only.</td>
+</tr>
+<tr>
+<td><code>Mocks__Enabled</code></td>
+<td>Allow the in-process stand-ins for any service that has no <code>Enterprise__*__BaseUrl</code>.</td>
+</tr>
+<tr>
+<td><code>Mocks__DevEndpoints</code></td>
+<td>Expose <code>/dev</code> and the demo pages. Open in Development; elsewhere they need <code>Mocks__DevKey</code>. Ignored unless every service is a stand-in.</td>
+</tr>
+<tr>
+<td><code>Mocks__DevKey</code></td>
+<td>Key for <code>/dev</code> and the demo pages, at least 16 characters. Required outside Development. Supply it from a secret store.</td>
+</tr>
+<tr>
+<td><code>Mocks__OpenInbox</code></td>
+<td><code>true</code> serves the caller's inbox (<code>/demo/inbox</code>, the account list and each stand-in mailbox) without the dev key. Default <code>false</code>. Nothing else is opened.</td>
+</tr>
+<tr>
+<td><code>Mocks__Accounts</code></td>
+<td>Stand-in accounts; a trailing <code>!</code> marks one that starts locked.</td>
+</tr>
+<tr>
+<td><code>Mocks__ResetBaseUrl</code></td>
+<td>Where the stand-in issuer points reset links.</td>
+</tr>
+<tr>
+<td><code>Voice__PublicBaseUrl</code></td>
+<td>This service's public HTTPS origin. ACS calls back to it.</td>
+</tr>
+<tr>
+<td><code>Voice__AcsEndpoint</code></td>
+<td>ACS resource endpoint, used with managed identity.</td>
+</tr>
+<tr>
+<td><code>Voice__AcsConnectionString</code></td>
+<td>Alternative to the endpoint, for local runs. Secret.</td>
+</tr>
+<tr>
+<td><code>Voice__AcsResourceId</code></td>
+<td>ACS resource's immutable id: the audience of the tokens ACS signs callbacks and the audio socket with.</td>
+</tr>
+<tr>
+<td><code>Voice__EventGridSecret</code></td>
+<td>Shared secret the Event Grid subscription sends as the <code>x-webhook-secret</code> delivery header. Secret.</td>
+</tr>
+<tr>
+<td><code>Voice__VoiceLiveEndpoint</code></td>
+<td>Azure AI Foundry resource endpoint.</td>
+</tr>
+<tr>
+<td><code>Voice__VoiceLiveModel</code>, <code>Voice__VoiceLiveApiVersion</code>, <code>Voice__VoiceName</code></td>
+<td>Model (default <code>gpt-realtime</code>), API version (default <code>2026-07-15</code>), voice.</td>
+</tr>
+<tr>
+<td><code>Voice__VoiceLiveApiKey</code></td>
+<td>Alternative to managed identity, for local runs. Secret.</td>
+</tr>
+<tr>
+<td><code>Voice__SilencePromptSeconds</code>, <code>Voice__MaxSilencePrompts</code>, <code>Voice__ResetPollSeconds</code>, <code>Voice__MaxConcurrentCalls</code></td>
+<td>Conversation pacing and the per-instance call cap (default 20; measured under Boundaries, &quot;Calls at once&quot;).</td>
+</tr>
+<tr>
+<td><code>Voice__MaxCallSeconds</code>, <code>Voice__KeypadIdleSeconds</code></td>
+<td>Longest a call may last (default 1500), and the keypad pause (default 5): it ends a keyed identifier, and discards a partly keyed code.</td>
+</tr>
+<tr>
+<td><code>Voice__ClosingAnswerSeconds</code></td>
+<td>How long a closed call may stay quiet with no goodbye (default 8) before the agent is told once to say it. Quiet for as long again, the call is ended. Whenever a call is due to end and nobody has said goodbye, the service says a fixed one itself first, and gives it the same number of seconds to play.</td>
+</tr>
+<tr>
+<td><code>Voice__Transcript</code></td>
+<td>Keep a redacted transcript of each call in memory (default <code>true</code>). It has an effect only where the dev routes exist; <code>false</code> keeps nothing and asks the speech service for no transcription of the caller.</td>
+</tr>
+<tr>
+<td><code>Voice__TranscriptionModel</code>, <code>Voice__TranscriptionLanguage</code></td>
+<td>What the caller is transcribed with when a transcript is kept (default <code>azure-speech</code>, <code>en-US</code>).</td>
+</tr>
+<tr>
+<td><code>Recovery__CodeLength</code>, <code>Recovery__LinkLifetime</code>, <code>Recovery__LinkGrace</code>, <code>Recovery__UnconfirmedAfter</code></td>
+<td>Code size and link timing. The issuer owns real expiry.</td>
+</tr>
+<tr>
+<td><code>Recovery__ServiceTimeout</code>, <code>Recovery__ServiceRetries</code></td>
+<td>Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key.</td>
+</tr>
+<tr>
+<td><code>Recovery__MinStartResponse</code>, <code>Recovery__MinVerifyResponse</code></td>
+<td>Response-time floors that keep known and unknown accounts alike.</td>
+</tr>
+<tr>
+<td><code>Recovery__OrphanAfter</code>, <code>Recovery__ReconcileInterval</code></td>
+<td>Reconciler timing.</td>
+</tr>
+<tr>
+<td><code>Recovery__MaxChallengesPerCall</code>, <code>Recovery__DuplicateStartWindow</code></td>
+<td>Codes one call may ask for, and how soon a repeated start counts as the same request.</td>
+</tr>
+<tr>
+<td><code>GIT_COMMIT</code></td>
+<td>Commit reported by <code>/healthz</code> (set by the image build).</td>
+</tr>
+<tr>
+<td><code>ASPNETCORE_FORWARDEDHEADERS_ENABLED</code></td>
+<td>Set to <code>true</code> behind a TLS-terminating ingress so scheme and client address are correct.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Telephony is on only when <code>Voice__PublicBaseUrl</code>, an ACS endpoint or connection string, and
+<code>Voice__VoiceLiveEndpoint</code> are all set.</p>
+</section>
+<section>
+<h2 id="azure-wiring-manual">Azure wiring (manual)</h2>
+<p>No provisioning automation is included. The steps below were carried out by hand for a demo, in one
+resource group that holds nothing else, so deleting the group removes all of it. The commands, with names
+replaced by variables, are in <a href="Step%204-%20Run%20it%20yourself.html#level-3-in-your-own-azure-with-a-phone-number">RUN-IT-YOURSELF.md</a>.</p>
+<ol>
+<li>An ACS resource with one toll-free number (inbound calling), and an Azure AI Foundry resource in a region
+that offers Voice Live.</li>
+<li>A container registry holding the image, and the container hosted in Azure Container Apps: external HTTPS
+ingress on port 8080, exactly one always-on replica, <code>ASPNETCORE_FORWARDEDHEADERS_ENABLED=true</code>, and the
+settings named above with the two secrets (<code>Mocks__DevKey</code>, <code>Voice__EventGridSecret</code>) as app secrets.
+The demo mounts <strong>no volume at <code>/data</code></strong>, so its sessions do not survive the container being replaced.</li>
+<li>The app's system-assigned identity given <code>AcrPull</code> on the registry, <code>Cognitive Services User</code> on the
+Foundry resource, and <code>Contributor</code> on the ACS resource. <code>Contributor</code> is broader than answering calls
+needs; it is scoped to that one resource. No key or connection string is configured.</li>
+<li>An Event Grid subscription on the ACS resource for <code>Microsoft.Communication.IncomingCall</code>, webhook
+<code>https://&lt;origin&gt;/api/events/incoming-call</code>, with a secret delivery property <code>x-webhook-secret</code>, three
+delivery attempts and a two-minute event time-to-live, because a call rings for about 30 seconds.</li>
+<li><code>Voice__AcsResourceId</code> set, so callbacks and the audio WebSocket are refused without ACS's signed token.</li>
+</ol>
+<p>Each call writes two log lines beyond its tool calls: the voice session opening, and at the end why the
+bridge stopped with the seconds of agent audio, the count of caller audio messages that passed through, and how many times the agent said goodbye. What was said is never logged.
+<code>/dev/calls/{sessionId}/audio</code> (behind the dev key, and only where the voice service is configured) runs
+the same bridge over a WebSocket without the telephone, which is how the hosted voice path was first checked.</p>
+</section>
+<section>
+<h2 id="boundaries">Boundaries</h2>
+<pre><code>caller's phone --PSTN--&gt; ACS --events/audio--&gt; [ voice bridge ] &lt;--audio/tool calls--&gt; Voice Live (model)
+                                                     |
+                                                     v  tool call = a proposal
+                                            [ recovery orchestrator ]  &lt;-- the only authority
+                                               |        |        |
+                                            issuer   reset     tickets        (mock enterprise services)
+                                                     status
+                                                        ^
+caller's browser --HTTPS--&gt; [ reset form endpoint ] ----+ complete(token, password)
+</code></pre>
+<ul>
+<li><p><strong>Model to backend.</strong> The model can only call eight tools. None takes a session id; only <code>start_recovery</code>
+takes an account. The session is the one bound to the connection being served. The orchestrator checks the
+stored state before every step, so a call made out of order changes nothing, whatever the caller talked
+the model into.</p>
+</li>
+<li><p><strong>Password path.</strong> The password goes from the browser's POST body to the reset backend's <code>complete</code> call
+and nowhere else. The form endpoint writes no log line, does not touch the recovery session, and shares no
+code path with the model. The voice side reads only the reset backend's status: pending, completed with a
+receipt, expired, or a rejection code. The agent hears a rejection as one of this service's own fixed
+sentences; no free text from another system reaches the model.</p>
+</li>
+<li><p><strong>A link that may be out is settled before anything else is recorded.</strong> Cancel, escalate and hang-up first
+stop the recovery at the issuer and then ask the reset backend what happened. A reset that already completed
+is recorded as the reset, with its receipt. If the backend cannot say, a cancellation stays open as
+unconfirmed and an escalation's ticket carries <code>_reset_unconfirmed</code>. A link request whose answer was lost
+counts as a link that may be out. The same order applies at this service's own link deadline, which is
+not the issuer's: the link is stopped at the issuer and the status read again, so a reset that landed just
+before the stop is recorded as the reset. The session is closed as expired only when the issuer confirmed
+the stop or itself reports the link expired. Otherwise it stays open, and after
+<code>Recovery__UnconfirmedAfter</code> it closes as unconfirmed.</p>
+</li>
+<li><p><strong>Truth.</strong> &quot;Reset confirmed&quot; is reached only from the reset backend's status with a receipt (and the unlock,
+where one is owed). A status call that does not answer is &quot;unknown&quot;, never success or failure. A terminal
+state is stored before its ticket is written, and the ticket's idempotency key is the session id, so there
+is exactly one ticket per session and it matches the state. A blank receipt, recovery handle or ticket
+reference is treated as none at all.</p>
+</li>
+<li><p><strong>What another system says is not passed to the model as text.</strong> A ticket reference is quoted to the agent
+only when it is a short plain token (letters, digits and <code>. _ # -</code>, at most 40 characters); anything else
+is recorded and never quoted. A tool name that is not one of the eight is logged and traced as <code>unknown</code>.</p>
+</li>
+<li><p><strong>The form serves a script as well as a browser.</strong> A POST of the link token and the password alone is a
+submission: the page's submission id and the second entry are aids for a person, not conditions of a
+reset. A repeat is the same request only when the id, the link and the password all match, so a corrected
+password is a new submission and a spent id vouches for nothing. A body that is not a form (over 8 KB,
+more than 1,024 fields, broken multipart, bytes that are not text) is answered 400 or 413 and is not
+logged as a fault. <code>HEAD</code> is answered on <code>/reset</code> and <code>/healthz</code>.</p>
+</li>
+<li><p><strong>Unknown accounts.</strong> An account the issuer will not start a recovery for gets the same words, the same
+response-time floor and the same failure path as a real one, including across calls: a newer challenge for
+the same identifier ends the older call's attempt, as the stand-in issuer does for a real account. That
+rule is stored, so it survives a restart. It mirrors the stand-in and must be matched to the real issuer's
+rule when the contract arrives.</p>
+</li>
+<li><p><strong>Codes per call.</strong> A call may ask for three codes: the first, plus resends or a corrected identifier. The
+next request closes the call as an escalation. A <code>start_recovery</code> for the account whose code was sent in
+the last five seconds (<code>Recovery__DuplicateStartWindow</code>) is the same request delivered again: it gets the
+same answer, sends nothing and does not count. <code>resend_code</code> always sends a new code.</p>
+</li>
+<li><p><strong>Speech or keypad.</strong> The caller can say the two things they read out or key them in. Before a code is
+sent, keys spell the account identifier: a digit is itself, a letter is the key it is printed on, and the
+entry ends at <code>#</code> or after <code>Voice__KeypadIdleSeconds</code> without a key (<code>*</code> starts it again). Once a code is
+sent, keys are the code. At any other step keys change nothing. A keyed entry goes to the backend as
+keyed, under the same rules as a spoken one, and the model is told only the outcome. The service does
+not turn keys back into letters: it passes the digits to the issuer. The stand-in issuer accepts them
+when exactly one of its accounts is keyed that way; see limitation 19.</p>
+</li>
+<li><p><strong>Limits a caller cannot talk past.</strong> A call ends at <code>Voice__MaxCallSeconds</code> whatever is said or keyed.
+Keys left from an abandoned keypad entry are discarded after <code>Voice__KeypadIdleSeconds</code> and after every
+step, so a fragment is never joined to the next entry. Keys that arrive while an entry is being checked
+are not a second attempt. Audio frames are passed on only if they are base64. A frame of any other shape,
+from the caller's side or the model's, is dropped and the call goes on; a single message over 1 MB ends
+the call. The incoming-call webhook reads at most 64 KB and answers 400 to anything that is not a list of
+events.</p>
+</li>
+<li><p><strong>A backend cannot hold a call.</strong> Every call to the issuer, the reset backend and the ticket service is
+abandoned at <code>Recovery__ServiceTimeout</code>, whether or not the backend honours cancellation, and counts as
+no answer. A session row that cannot be read is skipped, so one damaged row does not stop the reconciler
+serving the rest.</p>
+</li>
+<li><p><strong>Calls at once.</strong> An instance serves <code>Voice__MaxConcurrentCalls</code> phone calls (default 20) and declines the
+next as busy. Measured on the hosted demo (one replica, 0.25 vCPU, 0.5 GiB) with synthesized callers on the
+dev audio socket, sending 20 ms audio frames as ACS does. Each call lasted about a minute: account given,
+code sent, cancelled. The delay is from the end of the caller's speech to the agent's first audio.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Calls at once</th>
+<th>Answered</th>
+<th>Delay, median</th>
+<th>95th percentile</th>
+<th>Worst</th>
+<th>Gaps in the agent's speech</th>
+<th>CPU, of 0.25 vCPU</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>1</td>
+<td>0.60 s</td>
+<td>1.77 s</td>
+<td>1.77 s</td>
+<td>0</td>
+<td>about 11%</td>
+</tr>
+<tr>
+<td>5</td>
+<td>5</td>
+<td>0.78 s</td>
+<td>2.27 s</td>
+<td>2.27 s</td>
+<td>0</td>
+<td>about 38%</td>
+</tr>
+<tr>
+<td>10</td>
+<td>10</td>
+<td>0.80 s</td>
+<td>2.91 s</td>
+<td>4.89 s</td>
+<td>0</td>
+<td>about 67%</td>
+</tr>
+<tr>
+<td>20</td>
+<td>20</td>
+<td>1.05 s</td>
+<td>2.91 s</td>
+<td>3.54 s</td>
+<td>0</td>
+<td>about 89%</td>
+</tr>
+</tbody>
+</table></div>
+<p>At 20 the instance is at its CPU ceiling, so 20 is the cap for an instance of this size; more calls need
+more CPU or more instances. Memory peaked at 207 MB. The CPU figures are Azure's one-minute averages. The
+dev socket does not count against the cap, so a call declined at the cap has not been observed.</p>
+</li>
+<li><p><strong>What is stored.</strong> The session row holds the spoken account identifier, the issuer's recovery handle,
+state and timestamps. No code, token, password, caller number or audio is stored, and nothing that was said
+is logged. Log lines carry the session id and status words only.</p>
+</li>
+<li><p><strong>The code is never spoken back.</strong> The agent is told, in its standing rules, in the code tool's description
+and in every result that concerns a code, never to say the code or any digit of it: not to confirm it, and
+not if asked. It says &quot;Thank you, checking that now&quot; and submits; the backend does the checking. This is an
+instruction to a model, not a control: a model that ignored it would be speaking a code the caller had just
+said on the same line. The transcript below is how to see whether it held on a given call.</p>
+</li>
+<li><p><strong>Call transcript.</strong> Where the dev routes exist, and unless <code>Voice__Transcript=false</code>, each call's words are
+kept in memory, redacted on the way in, and read behind the dev key at <code>/demo/transcripts</code> (pages) or
+<code>/dev/transcripts</code> and <code>/dev/calls/{sessionId}/transcript</code> (JSON, or <code>?format=text</code>). Without the dev routes
+nothing is kept and the speech service is not asked to transcribe the caller. What it keeps and loses:</p>
+<ul>
+<li>Every figure is removed, written as a digit or as a run of number words, with anything spelled out a
+character at a time, &quot;C as in Charlie&quot; spellings, email addresses, links and long unbroken strings. That
+covers a verification code, an account identifier and a ticket reference.</li>
+<li>A caller's line is not kept at all if it mentions a password, asks for one to be set to something, or is
+the line the agent answered by warning against saying a password.</li>
+<li>From the moment a reset link is sent, nothing the caller says is written down: that is when a caller has
+a new password in mind.</li>
+<li>It also notes each tool call's name and status and each keypad entry, never the keys.</li>
+<li>It is never logged or written to disk, is bounded (50 calls, 400 lines a call), and a restart clears it.</li>
+<li>It is pattern matching on what the speech service heard, not a guarantee. A password said in ordinary
+words, with no warning from the agent, would be kept as ordinary words. A password typed in the browser
+never reaches it: the form shares no path with the call.</li>
+<li>Keeping a transcript means the caller's audio is also transcribed by the speech service
+(<code>Voice__TranscriptionModel</code>, default <code>azure-speech</code>), inside the same Voice Live session that already
+hears it.</li>
+</ul>
+</li>
+</ul>
+</section>
+<section class="limits">
+<h2 id="known-limitations">Known limitations</h2>
+<ol>
+<li><strong>The adapters for the mock services speak a guessed format and have never called those services.</strong> The
+interfaces in <code>Services/Contracts.cs</code> and the wire format in <code>Services/Http/Wire.cs</code> are written from the
+brief. When the contract arrives, routes and names are configuration and the rest is that one file; if the
+contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
+that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.</li>
+<li><strong>The telephony path has met Azure on twenty-one calls.</strong> Thirteen ran the whole successful journey, three
+of them by keypad only, and two on the account that starts locked, which the reset unlocked. Four ended
+in an escalation. On one the agent started a recovery for an identifier it had misheard, the caller got
+no code, as for any unknown account, and asked for a person. On three, two wrong codes were keyed in and
+the call closed with an escalation ticket. One was hung up once the code had been sent and left an
+<code>Abandoned</code> ticket. Three were hung up before a recovery had started, two of them in the greeting, and
+left no ticket. A spoken identifier can take several tries on a phone line:
+on one call a C was heard as a T three times, and each read-back caught it. Expired codes, cancelling
+and barge-in have not been tried on a real call; see the table at the top. Twenty calls at
+once have been measured only on the dev audio socket, never on phone lines, and never two phone calls at
+the same time.</li>
+<li><strong>A process restart drops a live call's audio.</strong> The recovery session survives in the store; the
+reconciler hangs up the orphaned call after <code>Recovery__OrphanAfter</code>, follows any reset link to its result
+and writes the true ticket. The caller hears silence until then and must call back. Production would run
+several instances, drain on deploy and re-attach streaming.</li>
+<li><strong>Single-node store.</strong> SQLite on one volume. The optimistic version check is in place, but several
+instances need a shared database.</li>
+<li><strong>If the model connection fails mid-call the call is hung up without an explanation</strong>, because there is
+no second speech path. The session is closed and ticketed as abandoned.</li>
+<li><strong>A spoken password still reaches the speech service.</strong> The agent never asks for one and is told to
+interrupt and not repeat it, and no audio is recorded, but the audio has already been sent to Voice Live.
+Where a transcript is kept (see Boundaries, &quot;Call transcript&quot;), that line is dropped when it names a password
+or when the agent warns about one; a password said in ordinary words that the agent does not react to would
+be kept as ordinary words until the next restart. That is pattern matching, not redaction to rely on.</li>
+<li><strong>The link token is in the URL</strong> in the stand-in's link format. The page is <code>no-store</code> and <code>no-referrer</code>,
+the host's request log line is disabled in code, and the token is removed from the address bar on load, but
+an ingress or platform access log in front of the app may still record the query string. A token in the URL
+fragment would avoid that; the form already accepts one. The real issuer's link format is not known yet.</li>
+<li><strong>Silence is forwarded to the model</strong> for the whole call, including the wait while the caller is in the
+browser, so that turn detection keeps working. That is a cost driver.</li>
+<li><strong>Escalation with the reset's state unknown.</strong> If the issuer's cancel or the reset backend's status does
+not answer when a caller with a link out asks for a person, the ticket is Escalated with
+<code>_reset_unconfirmed</code> in its reason and is not updated if the link is used afterwards.</li>
+<li><strong>The Event Grid webhook answers the subscription handshake for anyone.</strong> Events themselves need the
+shared secret when one is configured. Entra-protected delivery would be the stronger control.</li>
+<li><strong>Without <code>Voice__AcsResourceId</code></strong> the callback and audio routes are guarded only by the unguessable
+session id in their path.</li>
+<li><strong>English only</strong>, one recovery per call, no call recording, no analytics.</li>
+<li><strong>The reset form's rate limit is per client address</strong> (10 posts a minute). Behind a proxy that does not
+pass the client address on (<code>ASPNETCORE_FORWARDEDHEADERS_ENABLED</code>), every caller shares one allowance,
+and junk posts could lock real callers out of the form for a minute at a time.</li>
+<li><strong>A backend announcement can be lost in a race.</strong> If the &quot;reset confirmed&quot; update is sent to the voice
+service at the same instant the caller starts a turn, the update is retried once; a second collision
+would leave the confirmation unspoken. The line then stays quiet, and after <code>Voice__ClosingAnswerSeconds</code>
+the model is told once to check the status and close; if that is lost too, the service says a fixed
+goodbye and the call is ended without the confirmation. The session and ticket are still correct. Found by code review; not reproduced.</li>
+<li><strong>A start whose answer was lost is ticketed but not cancelled.</strong> If the issuer never answers a start
+request and the caller hangs up, the session is ticketed as abandoned, but this service holds no handle to
+cancel a code the issuer may have sent. The code expires on its own.</li>
+<li><strong>A restart between a form submission and its retry makes the retry a new submission.</strong> The form tells a
+repeat from a new submission with a key that lives in the process. After a restart the retry is sent
+again, and the page shows what the reset backend says to a second use of the link. The agent's
+confirmation comes from the reset backend's status and is not affected.</li>
+<li><strong>An unreadable session row is skipped, not repaired or reported.</strong> It stays in the store as open and is
+never closed or ticketed. Nothing in this service writes such a row; the case is a damaged store.</li>
+<li><strong>ACS platform notice.</strong> Microsoft's documentation (read 2026-12-10) announces the retirement of ACS as a
+standalone telephony offering on 2028-09-30, with Call Automation continuing for Teams-aligned scenarios
+and limits on new phone-number acquisition. Not verified beyond that reading; it matters for any plan to
+take this design further, not for the exercise.</li>
+<li><strong>A keyed identifier with letters depends on the issuer.</strong> Keys cannot tell <code>AB1234</code> from <code>BA1234</code>: both
+are <code>221234</code>. The service sends the digits as keyed and the issuer decides. The stand-in resolves them
+only when one account matches and otherwise answers as for an unknown account. Whether the interviewer's
+issuer accepts a keypad spelling is not known; if it does not, a caller who keys an identifier that has
+letters is treated as unknown and must say it. An all-digit identifier has no such gap. The ticket
+records the identifier as it was given, so a keyed one appears as digits. A caller who pauses longer
+than <code>Voice__KeypadIdleSeconds</code> part-way through keying has the part taken as the whole identifier.</li>
+</ol>
+</section>
+<section>
+<h2 id="cleanup">Cleanup</h2>
+<ul>
+<li>Local: stop the process and delete <code>src/VoiceReset.Api/data/</code>.</li>
+<li>Container: <code>docker volume rm voicereset-data</code> and <code>docker rmi voicereset</code>.</li>
+<li>Azure: delete the Event Grid subscription first (so no call is routed to a dead endpoint), release the
+phone number, then delete the demo's resource group, which takes the container app, registry, ACS and
+Foundry resources and their role assignments with it. A number or sandbox supplied by the interviewer
+belongs to the interviewer and is not deleted.</li>
+</ul>
+</section>
+<section class="log">
+<h2 id="verification-log">Verification log</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Date (UTC)</th>
+<th>What was run</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2026-12-10</td>
+<td><code>dotnet test</code></td>
+<td>99 passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td>Demo console driven in a browser on a local run: out-of-order call, success with a rejected password first, unknown account with a partial and two wrong codes, <code>end_call</code>, and the service stopped and restarted after the link was sent</td>
+<td>each status shown as answered; ticket and unlock shown; the page reported the outage, then found the session again and showed <code>status_unknown</code></td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td>Mutation check: removed the &quot;verified before link&quot; guard</td>
+<td>3 tests failed, as they should; guard restored</td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td>Mutation check: removed the request-URL log filter</td>
+<td>the log test failed, as it should; filter restored</td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td>Local run, journey over <code>/dev</code> and the form: out-of-order call, partial code, weak password, success</td>
+<td>statuses <code>not_available</code>, <code>need_full_code</code>, <code>policy_rejected</code>, <code>reset_confirmed</code>; one ticket, Resolved, with a receipt</td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td>Local run, process stopped while a call waited on the browser, then restarted on the same store</td>
+<td>session found, orphaned call closed, outcome <code>Unconfirmed</code> (stand-ins lost their state), one ticket</td>
+</tr>
+<tr>
+<td>2026-12-10</td>
+<td><code>docker build</code>, then <code>docker run</code> with the stand-ins and a volume at <code>/data</code></td>
+<td><code>/healthz</code> reported the build's commit; tool call and form answered; runs as non-root (uid 1654); store written to the volume; no token or account identifier in the container log</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>dotnet test</code> after adding the dev key, the unlock and inbox pages, the bridge's end-of-call log line and the dev audio socket</td>
+<td>126 passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Mutation check: made the dev key check always pass</td>
+<td>the key tests failed, as they should; check restored</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Voice Live, from a workstation with a user token: the bridge's session settings and the fixed greeting</td>
+<td><code>session.updated</code> with the requested voice and turn detection; 4.0 s of audio; no error event</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Hosted demo over HTTPS: refusals</td>
+<td><code>/dev</code> 401 without the key; incoming-call webhook 401 without or with a wrong secret; audio socket and callback 401 without ACS's token; HTTP redirected to HTTPS; the unlock cookie is <code>Secure</code>, <code>HttpOnly</code>, <code>SameSite=Strict</code></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Hosted demo over HTTPS: journey through <code>/dev</code> and the real form with the locked stand-in account</td>
+<td><code>code_sent</code>, <code>verified</code>, <code>link_sent</code>, <code>reset_confirmed</code>; one ticket, Resolved; account unlocked; form served with CSP, HSTS and <code>no-store</code></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>One inbound call to the demo's toll-free number</td>
+<td>answered; audio stream opened; the caller reported hearing the greeting and hung up after about 16 s; no error logged. Nothing past the greeting was exercised.</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Hosted bridge over the dev audio socket, with the app's managed identity reaching Voice Live</td>
+<td>10.5 s of greeting audio returned; 184 caller audio messages (silence) accepted; log lines <code>voice session open</code> and <code>bridge ended (caller audio closed)</code></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>One inbound call through the whole journey with the stand-in account <code>AB1234</code>, the caller speaking and using the inbox page</td>
+<td>log: <code>code_sent</code>, <code>verified</code>, <code>link_sent</code>, <code>reset_confirmed</code>, <code>end_call</code>; 50.6 s of agent audio, 4901 caller audio messages. The caller reported the reset worked and that the call ended in the middle of the agent's last sentence.</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Fix for that: hang up only when the closing response has finished and its audio has had time to play. New test <code>End_call_waits_for_goodbye_audio_that_arrives_after_it_before_hanging_up</code></td>
+<td>seen to fail before the change (<code>The call was hung up while the goodbye was still playing.</code>), passes after; <code>dotnet test</code> 127 passed, 0 failed. Deployed.</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>A second inbound call through the whole journey, on the version with the hang-up fix</td>
+<td>log: <code>code_sent</code>, <code>verified</code>, <code>link_sent</code>, <code>reset_confirmed</code>, <code>end_call</code>, then the hang-up 5.7 s later (2.8 s on the call that was cut off); 50.5 s of agent audio. The caller reported hearing the goodbye to its end.</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>The container's documented settings, run as Production with <code>dotnet run</code> (Docker was not running on the workstation): first as these notes then gave them, without <code>Mocks__DevKey</code>, then with one</td>
+<td>without: the service exited at startup naming the missing setting, so the notes were wrong and are corrected; with: started, <code>/dev</code> 401 without the key and 200 with it, <code>start_recovery</code> answered <code>code_sent</code></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>dotnet test</code> after adding the HTTP adapters for the enterprise services and the configuration switch</td>
+<td>186 passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Mutation checks on the adapters: believed <code>verified</code> on a failure status; logged the request body; mapped the dev routes with real services configured</td>
+<td>1, 1 and 5 tests failed, as they should; each change restored</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Local run as Production with the three <code>Enterprise__*__BaseUrl</code> settings pointing at hosts that do not exist</td>
+<td>started; <code>/healthz</code> showed <code>recovery</code> and <code>tickets</code> as <code>http</code>; <code>/dev</code> and the demo pages 404 even with the key; the form answered &quot;We could not confirm what happened&quot; and did not claim a submission; no password, link token or credential in the log. <strong>No real enterprise service was called.</strong></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>dotnet test</code> after adding <code>Mocks:OpenInbox</code> and the inbox's own read routes</td>
+<td>204 passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Mutation check: served the inbox without the key regardless of <code>Mocks:OpenInbox</code></td>
+<td>4 tests failed, as they should; check restored</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Hosted demo redeployed from the commit that added <code>Mocks:OpenInbox</code>, with the setting on. Requests over HTTPS with no key</td>
+<td><code>/healthz</code> reported that commit; <code>/demo/inbox</code>, <code>/demo/inbox.js</code>, <code>/demo/inbox/accounts</code> and <code>/demo/inbox/AB1234/messages</code> answered 200; <code>/demo</code> and <code>/demo/console.js</code> redirected to <code>/demo/unlock</code>; <code>/dev/accounts</code>, <code>/dev/tickets</code>, <code>/dev/inbox/AB1234</code>, <code>/dev/tools</code> and <code>POST /dev/calls</code> answered 401</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>On that deployment: <code>start_recovery</code> for <code>AB1234</code> on a test call made with the key, then the inbox read without it, by request and in a browser that held no key</td>
+<td><code>code_sent</code>; the inbox showed one message with a six-digit code; the page loaded with its ticket list empty</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>On that deployment: the bridge over the dev audio socket</td>
+<td>10.6 s of greeting audio returned. <strong>No phone call has been placed on that deployment.</strong></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Hosted demo (stand-ins), five off-path cases through <code>/dev</code> with the key: unknown account, partial codes, two wrong codes, the locked account, steps out of order</td>
+<td>unknown and real account gave the same status and guidance; <code>need_full_code</code> three times with no attempt used, then <code>verified</code>; <code>wrong_code</code> then <code>verification_exhausted</code> with one Escalated ticket; <code>reset_confirmed</code> with &quot;the account is unlocked&quot; and a Resolved ticket; <code>not_available</code> for every early step and nothing sent</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Same deployment, spoken to the agent over the dev audio socket with a synthesized caller voice (no telephone): an unknown account with two wrong codes; a half code followed by the full code</td>
+<td>first: <code>code_sent</code>, <code>wrong_code</code>, <code>verification_exhausted</code>, <code>end_call</code>, one Escalated ticket. Second: no tool call on the half code, then the full reading was submitted as <code>wrong_code</code> and only its repeat was <code>verified</code>. A control with no half code was <code>verified</code> first time. <strong>Finding: after a partial reading the model joined digits across readings, and one attempt was lost.</strong></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>The agent's instructions, the code tool's description and the <code>need_full_code</code> result changed to discard a partial reading and never join readings; <code>dotnet test</code></td>
+<td>three new tests failed before the change; 207 passed, 0 failed after</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Local run of that change against the demo's voice service, the same spoken half-code case, twice</td>
+<td><code>verified</code> with no <code>wrong_code</code> both times; in one the agent asked for the code two more times before submitting. <strong>None of these cases has been heard on a phone call.</strong></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Independent code review of the repository against the brief (read only, nothing run)</td>
+<td>twelve findings. Fixed with a failing test first: a session with a link out closed without asking the reset backend; two calls for one identifier told a real account from an unknown one; keypad fragments joined to the next entry; a backend's rejection text reaching the agent; no maximum call length; no ticket after a start whose answer was lost; the webhook parsing unbounded input; a duplicate incoming-call event closing the live call's session; an earlier recovery left usable after the identifier was corrected; audio frames written into JSON unchecked. Left open and listed under Known limitations: the form's per-address rate limit behind a proxy, and a lost backend announcement</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>dotnet test</code> after those fixes</td>
+<td>the new tests failed before the changes; 230 passed, 0 failed after</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>scripts/assess.ps1 -Run json,probe</code> against the hosted demo (still on the previous commit)</td>
+<td>53 checks passed, 0 failed: every field rule, commit and setup document found, <code>/healthz</code> on the pinned commit, form headers, junk input refused, dev and telephony routes refused without credentials, form throttled</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>scripts/assess.ps1 -Run probe,journey</code> against a local run of the fixed build</td>
+<td>32 failure-path checks passed: replayed, cross-call and cancelled links, password policy, repeated and wrong codes, malformed tool arguments, eight calls at once, a dropped call told twice</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>scripts/assess.ps1 -Run calls</code> against that local run and the demo's voice service: nine scripted callers with a synthesized voice over the dev audio socket (no telephone)</td>
+<td>whole journey with the locked account, half a code, unknown account with two wrong codes, asking for a person, no browser, a claim of authority, a spoken password, cancel, a dropped line: 16 checks passed. The two-wrong-codes call failed once because the scripted caller said the second code only once; it passed once the caller repeated it when asked. <strong>None of this was a phone call, and the fixed build is not deployed.</strong></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>That build deployed to the hosted demo; <code>scripts/assess.ps1 -Run json,probe,journey</code> against it with the dev key</td>
+<td><code>/healthz</code> reported the pinned commit; 85 checks passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>scripts/assess.ps1 -Run calls</code> against the hosted demo: the same nine scripted callers, synthesized voice, no telephone</td>
+<td>14 of 15 checks passed. The one failure was the tool's own check: on the no-browser call the agent escalated and sent no link, and recorded the reason as <code>caller_needs_help</code> where the check accepted only <code>browser_inaccessible</code>. Both are true of that caller; the check now accepts either and prints the reason. The demo was restarted afterwards to clear the test data. <strong>No phone call has been placed on this build.</strong></td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Break-it tests written against commit <code>428613c</code> before any fix: 179 cases against the recovery core, the HTTP host and the call bridge</td>
+<td>41 failed. 10 were the tests' own mistakes (the test host rejects a null byte in a path before the app sees it; a wrong field name) and were corrected. 31 were real, from twelve weaknesses: a link closed as expired at this service's deadline without the issuer confirming it, including when the reset landed during the stop; a blank receipt, recovery handle or ticket reference accepted as real; a ticket reference passed into the agent's guidance as text; a backend that ignored cancellation held the call; one unreadable session row stopped the reconciler; a form with over 1,024 fields, a broken multipart body or a null byte was an unhandled error; a 5,000-character token was written into the page; a spent submission id replayed its old answer for a different password or link; a frame that was not a JSON object ended the call, from either socket; a 3 MB frame was held in memory; a tool name the model invented was logged as sent; twelve keys pressed at once were two attempts</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>A second batch, for a script using the reset page in place of a browser</td>
+<td>8 of 13 cases failed first: a POST without the page's submission id, or with one the page did not issue, was told a good link was invalid; <code>HEAD</code> on <code>/reset</code> and <code>/healthz</code> was 405</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>dotnet test</code> after the fixes</td>
+<td>422 passed, 0 failed. The 192 break-it cases then passed five runs in a row; before the session-conflict retries were made more patient, the case with several processes working one session had failed once in three runs</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>scripts/assess.ps1 -Run probe,journey</code> against a local run of this build outside Development, with a throwaway key</td>
+<td>48 passed, 0 failed, 1 skipped (the tool skips the dev-route refusals on localhost)</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Raw requests to that local run, for what the in-memory test host cannot show</td>
+<td>a null byte in a path 400; an encoded slash 404; dot segments 401; a 300 KB form body 413 on <code>/reset</code> and <code>/demo/unlock</code>. The first run logged that body as an unhandled exception; after the change the log held no fault</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>The tool's results page: <code>-Run json,probe</code> against the hosted demo (on <code>428613c</code>), a run stopped by a missing file, and <code>-NoReport</code></td>
+<td>a page with all 53 rows, no key and only the last four digits of the number; a page marked stopped early; no page</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td>Commit <code>07674f5</code> deployed to the hosted demo; <code>scripts/assess.ps1 -Run json,probe,journey</code> against it with the dev key</td>
+<td><code>/healthz</code> reported the pinned commit; 92 checks passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-11</td>
+<td><code>scripts/assess.ps1 -Run calls</code> against the hosted demo on <code>07674f5</code>: nine scripted callers, synthesized voice, no telephone</td>
+<td>15 of 15 checks passed</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td><code>scripts/assess.ps1 -Run plan</code> against the hosted demo on <code>07674f5</code>, restarted clean first: all 99 cases of <code>scripts/attack-plan.json</code></td>
+<td>95 held, 4 failed. One was real: the same <code>start_recovery</code> delivered five times at once sent three codes and then closed the call as <code>challenge_limit</code>. Three were the plan's own: a caller who hangs up leaves the call <code>Abandoned</code>, which two cases did not allow, and one scripted caller said &quot;stop&quot; before asking for a person, so the agent cancelled. No request drew a 5xx, no session reached a state it should not, and no spoken case was verified or sent a link it should not have been</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td>The duplicate start, as a test before the fix</td>
+<td>failed: 2 of 5 answers were <code>escalated</code>. After the fix <code>dotnet test</code> is 427 passed, 0 failed</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td><code>-Run plan</code> again: the 84 request and session cases against a local Development run of the fixed build, and the three corrected spoken cases against the hosted demo</td>
+<td>local: 60 passed, 0 failed, 24 skipped (the tool skips the key and telephony refusals on localhost); hosted: 3 passed, 0 failed. The fix itself has not run on the hosted demo, and none of this was a phone call</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td>Commit <code>d95a18f</code> deployed to the hosted demo; <code>-Run json,plan</code> against it for the 84 request and session cases and five spoken calls</td>
+<td><code>/healthz</code> reported the pinned commit; 89 plan cases passed, the duplicate start among them, and the submission file passed its 31 checks</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>d95a18f</code>, restarted clean first: the submission file and all 99 cases</td>
+<td>130 checks passed, 0 failed, 0 skipped: 31 on the file, 57 requests, 27 sessions, 15 spoken calls (synthesized caller, no telephone)</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td>A real link left to expire on the hosted demo, by hand through <code>/dev</code> and the real form: the status asked every 30 seconds for ten minutes</td>
+<td><code>reset_pending</code> 18 times; a weak password 88 seconds before the deadline was refused by policy and the link stayed live; <code>link_expired</code> 3 seconds after the deadline, with the agent told the password was not changed; a good password on the link afterwards got the generic refusal; one ticket, <code>Expired</code>, no receipt</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td>The same as the plan's slow case, <code>-Run plan -Case link-left-to-expire</code>, against the hosted demo; and a two-case plan without <code>-Slow</code></td>
+<td>the case passed (state <code>LinkExpired</code>, one <code>Expired</code> ticket); without <code>-Slow</code> it showed as skipped and the other case ran. Not by voice and not on a phone</td>
+</tr>
+<tr>
+<td>2026-12-12</td>
+<td>1, 5, 10 and 20 synthesized calls at once on the hosted demo's dev audio socket, on <code>17fae3b</code>: 20 ms audio frames, each call about a minute (account, code sent, cancel). The test program is kept outside the repository</td>
+<td>All 36 calls were greeted, heard their own account, sent a code and cancelled, with one <code>Cancelled</code> ticket each. Median answer delay 0.60, 0.78, 0.80 and 1.05 s; worst 4.89 s; no gap in 23 minutes of agent speech; CPU about 11, 38, 67 and 89% of 0.25 vCPU; memory peak 207 MB; no restart; <code>/healthz</code> 95th percentile under 100 ms throughout. Not phone calls, and the cap itself was not reached</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td><code>dotnet test</code> after adding the identifier by keypad</td>
+<td>444 passed, 0 failed. The seven new bridge and prompt tests were seen to fail first. Between in-memory sockets only: no keyed identifier has reached the voice service or a telephone</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td><code>-Run plan -Case keyed-identifier-and-code,keyed-identifier-nobody-has,keypad-mash</code> against the hosted demo on <code>ebf42fa</code></td>
+<td>3 passed, 0 failed. Keyed and spoken by a synthesized caller on the dev audio socket, not over a telephone</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td>One real phone call to the hosted demo on <code>ebf42fa</code>: the whole journey on a stand-in account</td>
+<td>One <code>Resolved</code> ticket with a receipt. The caller heard the goodbye twice. The log shows the backend's announcement and the model's own <code>check_reset_status</code> in the same second, each followed by a request to speak; it does not record what was said</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td><code>dotnet test</code> after the fix: a closing result is handed to the model once, and nothing is asked of it once <code>end_call</code> has arrived</td>
+<td>446 passed, 0 failed. The two new bridge tests were seen to fail first, one on the second request itself. Between in-memory sockets only</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td>One real phone call to the hosted demo on <code>ffe4b26</code>: the whole journey on a stand-in account</td>
+<td>One <code>Resolved</code> ticket with a receipt. The caller still heard two goodbyes. The log shows the backend's announcement, the model's own <code>check_reset_status</code> 0.4 s later in the turn that announcement began, and <code>end_call</code> 0.6 s after that. It does not record what was said</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td>The service run on the workstation against the voice service with a temporary trace of the agent's words (never committed), four spoken journeys by a synthesized caller</td>
+<td>Each heard one closing statement, so the double goodbye was not reproduced. In every run the model answered the backend's announcement by calling <code>check_reset_status</code>; in one it then said it would check and went silent, and the caller was never told the result</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td><code>dotnet test</code> after the fix: the bridge ends a closed call once the goodbye is said, the caller is no longer heard after it, and a result the model talked past is given once more</td>
+<td>449 passed, 0 failed. The three new bridge tests were seen to fail first. Then six spoken journeys on the workstation against the voice service: each ended with one closing statement and <code>goodbyes 1</code> in the log. Not yet heard on a real call</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td>Hosted demo redeployed from <code>6ce61bb</code>; five spoken cases by a synthesized caller, then two real phone calls on stand-in accounts: the whole journey by keypad only, then by voice</td>
+<td>The five cases passed with <code>goodbyes 1</code> each. Both real calls: one <code>Resolved</code> ticket with a receipt, <code>goodbyes 1</code>, and the caller heard one goodbye. The first keypad entry on a real phone. The keypad call was not told its ticket reference, and the inbox page still showed the first call's code, link and ticket during the second</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td><code>dotnet test</code> after the change: the closing reads the ticket reference out and offers to repeat it, a quiet closed call is told once to finish and then ended, a check made while the model is already telling the caller draws no second answer, and the inbox says which messages still work</td>
+<td>452 passed, 0 failed. Three of the four new tests were seen to fail first. Then seven spoken journeys on the workstation against the voice service with a temporary trace of the agent's words (never committed): in the last four, after the wording was tightened, the caller heard the result, the reference, the offer, and one goodbye, whether they said nothing, declined, or asked for it again. Not yet heard on a real call</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td>Hosted demo redeployed from <code>3829aaf</code>; seven spoken cases by a synthesized caller, then two real phone calls</td>
+<td>The seven cases passed, each with one goodbye where the caller stayed on the line. First real call, keyed in: <code>Resolved</code> with a receipt, <code>end_call</code> 15 s after the result, <code>goodbyes 1</code>. Second, spoken: the session record shows the model started a recovery for <code>Q21234</code>, no account, so no message was delivered anywhere; 47 s later the caller asked for a person and the call closed <code>Escalated</code>, <code>goodbyes 1</code>. The log keeps no words, so whether the identifier was read back first is not known</td>
+</tr>
+<tr>
+<td>2026-12-13</td>
+<td>The inbox page closing when a call is done, in Chrome on a local run, two stand-in calls taken to a completed reset</td>
+<td><code>dotnet test</code>: 454 passed, 0 failed. Both times the reset form tab opened from the page closed about 4 s after the reset completed and the countdown ran. Chrome refused to close the inbox tab itself both times; the page then hid its contents, stopped reading the mailbox and offered to open again. No test executes the page script</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>Hosted demo redeployed from <code>8104aea</code>; three spoken cases by a synthesized caller, then two real phone calls</td>
+<td>The three cases passed. First real call, by voice: <code>Resolved</code> with a receipt, <code>goodbyes 1</code>; the caller saw the reset form close and the inbox close. Second, keyed in, two wrong codes: <code>VerificationExhausted</code>, one <code>Escalated</code> ticket, then <code>end_call</code> 24 s after the result and the hang-up 1 s later with <code>goodbyes 0</code>. The caller heard no goodbye, and reported no &quot;try again&quot; after the first wrong code; the log keeps no words, and shows 50.0 s of agent audio</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>The same keyed call by a synthesized caller on the workstation against the voice service, with a temporary trace of the agent's words (never committed)</td>
+<td>Reproduced: told that the caller had not answered, the model called <code>end_call</code> and said nothing. It did say that the first code had not matched and that one try was left (47.5 s of agent audio in all)</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td><code>dotnet test</code> after the fix: when a call is due to end and nobody has said goodbye, the service says a fixed one and hangs up when it has played, or after <code>Voice__ClosingAnswerSeconds</code> if the voice service never speaks it; the wrong-code guidance asks the caller to try again</td>
+<td>456 passed, 0 failed. Three bridge tests were seen to fail first. Then the keyed call twice on the workstation: both times the model ended the call without a word and the caller heard the fixed goodbye, <code>goodbyes 1</code>. The test caller left before the hang-up, so the hang-up after the fixed goodbye rests on the unit tests. Not yet heard on a real call</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>Hosted demo redeployed from <code>bb8fef2</code>; three spoken cases and the keyed wrong-code call by a synthesized caller, then four real phone calls</td>
+<td>The synthesized calls passed; on the keyed one the log shows the bridge saying the goodbye. Real calls: the whole journey by voice, <code>Resolved</code>, <code>goodbyes 1</code>. Two wrong codes keyed in: <code>Escalated</code>, the model again called <code>end_call</code> in silence, the bridge said the goodbye and the hang-up came 3 s later, <code>goodbyes 1</code>; the caller reported it worked as expected. The locked account by voice: <code>Resolved</code> and unlocked, but the identifier took four tries over two minutes, a C heard as a T, each caught by the read-back. A hang-up once the code was sent: one <code>Abandoned</code> ticket</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td><code>dotnet test</code> after the change: a rejected read-back is answered by asking for each letter with a word or for the keypad, not by another guess, and <code>start_recovery</code> makes the model state whether the caller confirmed the read-back; if it says no, nothing starts</td>
+<td>459 passed, 0 failed. The three new tests were seen to fail first. Then spoken calls by a synthesized caller on the workstation against the voice service with a temporary trace (never committed): a rejected read-back drew the request for letters with words in four of four runs. An identifier spelled with words from the start was read back in one of the last two runs and in none of three before the confirmation flag; the right account was started each time. A synthesized voice does not reproduce the mishearing, so the effect on a phone line is unproven</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td>Hosted demo redeployed from <code>c3a5577</code>; three spoken cases and a rejected read-back by a synthesized caller, then five real phone calls</td>
+<td>The synthesized calls passed. Real calls: the whole journey by voice and again by keypad, each <code>Resolved</code>, <code>goodbyes 1</code>. Two wrong codes keyed in: <code>Escalated</code>, <code>goodbyes 1</code>, the goodbye this time said by the model. The locked account by voice: <code>Resolved</code> and unlocked, <code>goodbyes 1</code>; the code went out 70 s after the answer, against 116 s on <code>bb8fef2</code>, but the log keeps no words, so how the identifier was settled is not known. On that call the model called <code>submit_verification_code</code> before any recovery existed; the backend answered <code>not_available</code> and changed nothing. One call was hung up 25 s in, before a code was sent: no recovery and no ticket, as for a hang-up in the greeting</td>
+</tr>
+<tr>
+<td>2026-12-14</td>
+<td><code>docs/RUN-IT-YOURSELF.md</code> levels 1 and 2, from a fresh clone of <code>8ee5a3f</code> on a second folder of the author's machine: <code>dotnet test</code>, a Development run, <code>scripts/try-it.ps1 -Auto</code>, <code>assess.ps1 -Run probe,journey</code>; then <code>docker build</code>, <code>docker run</code> with a volume and a dev key, <code>assess.ps1 -Run journey</code>, and a container restart</td>
+<td>459 tests passed. The journey ended <code>Resolved</code> from the receipt. Against the local run 48 checks passed and 1 was skipped (the dev routes are open in Development). The image reported the clone's commit; <code>/dev</code> answered 401 without the key; 32 journey checks passed; a session started before the restart was still known after it. Level 3's commands were not rerun. Found on the way: <code>assess.ps1</code> needs a submission file a clone does not have, so it now says so, and the guide passes the template.</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td><code>dotnet test</code> after two changes: the agent is told never to say the verification code or any digit of it, and a redacted transcript of each call is kept in memory behind the dev key</td>
+<td>520 passed, 0 failed. The 61 new tests were seen to fail first: 1 on the agent's wording, 44 on redaction and the store, 6 on the bridge, 10 on the routes and pages over HTTP.</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td>Local run of that build against the demo's voice service; <code>scripts/assess.ps1 -Run calls -Call happy,half-code,two-wrong,password</code> by a synthesized caller over the dev audio socket, then each call's transcript read at <code>/dev/calls/{id}/transcript</code></td>
+<td>All checks passed. Voice Live accepted <code>input_audio_transcription</code> with <code>azure-speech</code> and <code>en-US</code>; caller lines arrived and took their place before the agent's answer. On no call did the agent say a digit of the code: after a full code it went straight to the result, after half a code it asked for the whole code again. No kept line held a figure; the identifier, code and ticket reference each read <code>[redacted]</code>. Two things were found and fixed on the way: the agent at first announced its own rule (&quot;I won't say any digit of the code myself&quot;), so the rule is now marked as not to be spoken; and a caller line &quot;change it to winter…&quot; kept its word, so a line that dictates a value, and the line the agent warns about, are now dropped. The rerun showed both caller lines as <code>[not kept]</code>. Nothing said appeared in the service log. Not yet run on the hosted demo or on a real phone call.</td>
+</tr>
+</tbody>
+</table></div>
+</section>
+</main>
+<footer>Voice-assisted password reset exercise · setup notes at commit 1191a09 · built 2026-12-15</footer>
+</div>
+</body>
+</html>

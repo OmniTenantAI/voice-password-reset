@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Twilio and SendGrid in OmniTenant</title>
+<meta name="claude:search" content="A one-page technical description of how the OmniTenant property-management API sends messages: Twilio for text messages and phone verification, SendGrid as the planned production email provider, and Azure Communication Services for development email. Covers the message path, consent and STOP handling, delivery reports, settings, cost, what is proven and what is left. An integration overview.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a head with the short answer and a topic list, then numbered sections. Same tokens as the call sheets. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+    --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 1rem)}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.55;
+    padding:calc(1.2rem + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(2.5rem + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  }
+  .wrap{max-width:900px;margin:0 auto}
+  a{color:var(--accent)}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:.95rem 1.1rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-size:1.55rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 .6rem;text-wrap:balance}
+  .head p{margin:.35rem 0 0}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem;margin:.7rem 0 0;font-size:.92rem}
+  dt{color:var(--muted)}
+  dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:560px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:.4rem}}
+
+  .topics{margin:.9rem 0 0;padding:.7rem 0 0;border-top:1px solid var(--line);list-style:none;display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;font-size:.88rem}
+  .topics a{text-decoration:none;font-weight:500}
+  .topics a:hover{text-decoration:underline}
+
+  h2{font-family:var(--display);font-size:1.15rem;letter-spacing:-.01em;margin:2.1rem 0 .4rem;text-wrap:balance}
+  h3{font-family:var(--display);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:1.2rem 0 .45rem}
+  .lead{margin:0 0 .8rem}
+  .after{margin:.7rem 0 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.8rem 1.1rem}
+  .card ul,.card ol{margin:0;padding-left:1.2rem}
+  .card li{margin:.35rem 0}
+  .card li::marker{color:var(--accent);font-weight:600}
+
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:.8rem}
+  .two .card p{margin:.2rem 0 0}
+  .name{font-family:var(--display);font-weight:700;font-size:1.02rem;margin:0}
+
+  .example{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--warm);border-radius:0 10px 10px 0;padding:.85rem 1.1rem}
+  .example .label{color:var(--warm)}
+  .example ol{margin:.4rem 0 0;padding-left:1.2rem}
+  .example li{margin:.3rem 0}
+  .example p:last-child{margin-bottom:0}
+
+  .steps{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+  .steps li{display:grid;grid-template-columns:2rem 1fr;gap:0 .6rem;padding:.7rem 1.1rem;border-bottom:1px solid var(--line)}
+  .steps li:last-child{border-bottom:0}
+  .steps .n{font-family:var(--display);font-weight:700;font-size:1.2rem;line-height:1.3;color:var(--accent);font-variant-numeric:tabular-nums}
+  .steps p{margin:.1rem 0 0}
+
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{border-collapse:collapse;width:100%;min-width:620px;font-size:.92rem}
+  th,td{text-align:left;vertical-align:top;padding:.6rem .8rem;border-bottom:1px solid var(--line)}
+  thead th{font-family:var(--display);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  tbody th{font-weight:600;width:25%}
+  tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+
+  .prompts{display:grid;gap:.6rem}
+  .prompts div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.7rem 1.1rem}
+  .prompts .when{color:var(--muted);font-size:.85rem;margin:0 0 .3rem}
+  .prompts blockquote{margin:0;background:var(--accent-soft);border-radius:6px;padding:.5rem .7rem}
+
+  code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+  footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+  @media print{body{background:#fff}.card,.example,.steps li,.prompts div,tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <p class="label">OmniTenant messaging</p>
+  <h1>How Twilio and SendGrid are used in OmniTenant</h1>
+  <p>OmniTenant is a property-management API. It sends tenants, owners and staff messages about rent, repairs, leases and notices. Twilio sends the text messages and checks that a phone number belongs to the person. SendGrid is the planned email provider for production. The code supports it, but it has not delivered an email yet. The development environment sends email through Azure Communication Services (ACS).</p>
+  <dl>
+    <dt>Text messages</dt><dd>Twilio Messages API</dd>
+    <dt>Phone verification</dt><dd>Twilio Verify</dd>
+    <dt>Email, planned for production</dt><dd>SendGrid over SMTP</dd>
+    <dt>Email, development today</dt><dd>ACS Email over SMTP</dd>
+    <dt>Based on</dt><dd>The code and project records as of December 15, 2026</dd>
+  </dl>
+  <ul class="topics">
+    <li><a href="#status">1. Where each one stands</a></li>
+    <li><a href="#path">2. How a message gets out</a></li>
+    <li><a href="#sms">3. Twilio text messages</a></li>
+    <li><a href="#verify">4. Phone verification</a></li>
+    <li><a href="#consent">5. Consent and STOP</a></li>
+    <li><a href="#email">6. SendGrid and email</a></li>
+    <li><a href="#arrived">7. Knowing it arrived</a></li>
+    <li><a href="#settings">8. Settings and security</a></li>
+    <li><a href="#cost">9. Cost</a></li>
+    <li><a href="#left">10. What is left</a></li>
+    <li><a href="#sources">11. Sources</a></li>
+  </ul>
+</header>
+
+<h2 id="status">1. Where each one stands</h2>
+<p class="lead">Built and proven are different things, so I keep them apart.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Part</th><th>Built</th><th>Proven with a real message</th><th>What is missing</th></tr></thead>
+  <tbody>
+    <tr><th>Twilio text messages</th><td>Yes</td><td>Yes, July 31, 2026, from a local run to a real phone</td><td>The US carrier campaign was rejected and has not been resubmitted. Texting is not switched on in the development environment.</td></tr>
+    <tr><th>Twilio Verify</th><td>Yes</td><td>Yes, July 29, 2026, and again on October 17 from the public opt-in service in Azure</td><td>The public opt-in page still has to be connected to that service.</td></tr>
+    <tr><th>SendGrid email</th><td>Sending yes, delivery reports no</td><td>No</td><td>A paid plan, and the delivery reports in section 7.</td></tr>
+    <tr><th>ACS email (development)</th><td>Yes</td><td>Yes, first on October 17, 2026</td><td>Nothing today. Microsoft is retiring ACS Email on September 30, 2028.</td></tr>
+  </tbody>
+</table></div>
+<p class="after">Production has not been deployed yet, so no customer has received a message from either provider.</p>
+
+<h2 id="path">2. How a message gets out</h2>
+<p class="lead">Business code never calls Twilio or an email provider. It records that something happened, and one pipeline does the rest.</p>
+<ol class="steps">
+  <li><span class="n">1</span><div><b>Something happens.</b><p>For example, an invoice is issued or a repair request changes status. The event is saved to a database table called the outbox, so it is not lost if a provider is down.</p></div></li>
+  <li><span class="n">2</span><div><b>A background job picks it up.</b><p>It hands the event to the email handler and the text handler. Today 27 kinds of event can go by email and 24 by text.</p></div></li>
+  <li><span class="n">3</span><div><b>The dispatcher decides.</b><p>It finds the people who should get it, checks their preferences and consent, and fills in the wording.</p></div></li>
+  <li><span class="n">4</span><div><b>The sender sends.</b><p>The pipeline knows only two interfaces, <code>IEmailSender</code> and <code>ISmsSender</code>. Settings decide which provider is behind them.</p></div></li>
+  <li><span class="n">5</span><div><b>The result is recorded.</b><p>Each person gets a notification record with the provider's message ID. When the provider reports back, the record changes to delivered, bounced or suppressed.</p></div></li>
+</ol>
+<p class="after">If no provider is set, messages are written to files on disk. A new copy of the project cannot text or email anyone by accident.</p>
+
+<h2 id="sms">3. Twilio text messages</h2>
+<div class="card"><ul>
+  <li><b>Direct calls, no SDK.</b> Sending a text uses one Twilio address, so OmniTenant calls the REST API itself. The same retry and timeout rules apply as for our other providers.</li>
+  <li><b>One account, many senders.</b> OmniTenant owns the Twilio account. Each property-management firm can have its own Twilio Messaging Service, so its texts come from its own sender. A firm without one uses the platform number.</li>
+  <li><b>Short messages.</b> Templates aim for 160 characters, which is one billed segment. They name OmniTenant and end with "Reply STOP to opt out."</li>
+  <li><b>Vendors are never texted.</b> Repair vendors get work by email only.</li>
+  <li><b>Not used for sign-in.</b> Login and multi-factor sign-in belong to Microsoft Entra.</li>
+</ul></div>
+<h3>What can be sent by text</h3>
+<div class="scroll"><table>
+  <thead><tr><th>Area</th><th>Examples</th></tr></thead>
+  <tbody>
+    <tr><th>Money</th><td>Invoice issued, payment received or reversed, automatic payment scheduled or failed, payment plan due</td></tr>
+    <tr><th>Repairs and visits</th><td>Repair status changed, inspection report ready, notice of entry</td></tr>
+    <tr><th>Lease</th><td>Lease ending soon, notice deadline coming up, other reminders</td></tr>
+    <tr><th>Staff alerts</th><td>A chat needs a person, an accounting connection is about to expire, an automation was switched off</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="verify">4. Phone verification</h2>
+<p class="lead">No notification goes to a number until its owner has proved they hold it.</p>
+<div class="card"><ul>
+  <li><b>Start:</b> OmniTenant asks Twilio Verify to send a code. Twilio creates the code and sends it from its own numbers, so OmniTenant never holds it.</li>
+  <li><b>Check:</b> the person enters the code and Twilio says whether it is right. OmniTenant then records the date and time.</li>
+  <li><b>Change of number:</b> the verification is cleared and has to be done again.</li>
+  <li><b>Public opt-in:</b> a small Azure Functions app offers the same two steps to people who are not signed in. It limits how often a code can be requested or checked.</li>
+</ul></div>
+<div class="example" style="margin-top:.8rem">
+  <p class="label">A lesson from this one</p>
+  <p>Codes arrived, but none was ever accepted. The check was going to the wrong Twilio address, and the code reported that failure as "incorrect code". The tests used a stand-in for Twilio, so they could not see it. The tests now check the exact web request, and a provider failure is no longer reported as a wrong code.</p>
+</div>
+
+<h2 id="consent">5. Consent and STOP</h2>
+<div class="card"><ul>
+  <li><b>Preferences:</b> each person can switch off email or texts, and can mute a type of message.</li>
+  <li><b>STOP is kept per sender.</b> A STOP sent to one firm's own sender does not silence another firm. Firms that share the platform number share its STOP list.</li>
+  <li><b>Two ways to hear it.</b> Twilio can tell OmniTenant when a STOP reply arrives. If that is missed, Twilio refuses the next text with error 21610, and OmniTenant records the opt-out then.</li>
+  <li><b>START</b> lifts the stop for that sender only.</li>
+  <li><b>US carrier rules.</b> Texts sent by software from a local number need a registered brand and campaign, known as A2P 10DLC. The brand is approved. The campaign was rejected with error 30909, because the reviewer had no proof of how people opt in. The public opt-in page is the answer to that.</li>
+</ul></div>
+
+<h2 id="email">6. SendGrid and email</h2>
+<p class="lead">OmniTenant does not use the SendGrid SDK or its web API. It sends standard SMTP, which both SendGrid and ACS accept. For sending, moving from one to the other is a change of settings.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Setting</th><th>Development (ACS)</th><th>Production (SendGrid, planned)</th></tr></thead>
+  <tbody>
+    <tr><th>Server</th><td><code>smtp.azurecomm.net</code></td><td><code>smtp.sendgrid.net</code></td></tr>
+    <tr><th>Port</th><td>587, encrypted</td><td>587, encrypted</td></tr>
+    <tr><th>User name</th><td>An SMTP user on the ACS resource</td><td>The word <code>apikey</code></td></tr>
+    <tr><th>Password</th><td>A Microsoft Entra app secret</td><td>A SendGrid API key that can only send mail</td></tr>
+    <tr><th>From address</th><td>An Azure-managed domain</td><td>An address on <code>omni-tenant.com</code></td></tr>
+  </tbody>
+</table></div>
+<h3>What the sender does</h3>
+<div class="card"><ul>
+  <li><b>The firm's name</b> appears as the sender, and replies go to the firm's own address when it has set one.</li>
+  <li><b>Attachments</b> such as PDFs go with the message.</li>
+  <li><b>Temporary refusals are told apart from final ones.</b> A legal notice that is refused for now is tried again. A bad address is not.</li>
+  <li><b>Reserved test addresses</b> ending in <code>.invalid</code> never reach a provider.</li>
+</ul></div>
+<h3>Why SendGrid has not delivered</h3>
+<p>The domain is verified in SendGrid and the key was valid, but the account had no sending credits left. Its trial ended in August 2025. SendGrid reported this as a failed login, which looks like a bad key, so issuing a new key would not have helped. Rather than pay each month for testing, I chose ACS for development and kept SendGrid Essentials for go-live.</p>
+
+<h2 id="arrived">7. Knowing it arrived</h2>
+<p class="lead">A provider accepting a message does not mean that it arrived. OmniTenant waits for the provider to report back.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Provider</th><th>How it reports</th><th>How we know it is genuine</th><th>Status</th></tr></thead>
+  <tbody>
+    <tr><th>Twilio</th><td>Calls one address with the status of each text, and another with replies</td><td>Twilio's signature on the request</td><td>Built and tested. No record yet of a live report in Azure.</td></tr>
+    <tr><th>ACS Email</th><td>Sends delivery events through Azure Event Grid</td><td>A secret key in the request</td><td>Working in development since November 5, 2026</td></tr>
+    <tr><th>SendGrid</th><td>Offers an Event Webhook</td><td>SendGrid can sign it</td><td><b>Not built.</b> OmniTenant has no address to receive it.</td></tr>
+  </tbody>
+</table></div>
+<p class="after"><b>This is a gap to close before go-live.</b> Changing the settings to SendGrid would send the mail, but OmniTenant would no longer learn whether an email was delivered or bounced. That matters most for legal notices and rent reminders.</p>
+
+<h2 id="settings">8. Settings and security</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Setting</th><th>What it does</th><th>Secret</th></tr></thead>
+  <tbody>
+    <tr><th><code>Sms:Provider</code></th><td><code>Twilio</code> sends texts. Anything else writes files.</td><td>No</td></tr>
+    <tr><th><code>Twilio:AccountSid</code>, <code>Twilio:AuthToken</code></th><td>Sign in to Twilio. The token also checks Twilio's signature.</td><td>The token is</td></tr>
+    <tr><th><code>Twilio:FromNumber</code></th><td>The platform's sending number</td><td>No</td></tr>
+    <tr><th><code>Twilio:VerifyServiceSid</code></th><td>Turns on real verification codes</td><td>No</td></tr>
+    <tr><th><code>Twilio:CallbackBaseUrl</code></th><td>Where Twilio reports delivery</td><td>No</td></tr>
+    <tr><th><code>Email:Provider</code></th><td><code>Smtp</code> sends email. Anything else writes files.</td><td>No</td></tr>
+    <tr><th><code>Email:Host</code>, <code>Email:Username</code>, <code>Email:Password</code>, <code>Email:From</code></th><td>The email provider's details</td><td>The password is</td></tr>
+    <tr><th><code>Email:DeliveryEventsKey</code></th><td>Checks ACS delivery events</td><td>Yes</td></tr>
+  </tbody>
+</table></div>
+<div class="card" style="margin-top:.8rem"><ul>
+  <li><b>No secret is kept in the code.</b> They live in .NET user secrets on a developer's machine and in Azure secrets when deployed. Production will use Key Vault.</li>
+  <li><b>The provider is switched on last,</b> after the other values are checked. With a half-finished setup, every send fails.</li>
+  <li><b>Planned for go-live:</b> use a limited Twilio API key for sending, in place of the main account token.</li>
+</ul></div>
+
+<h2 id="cost">9. Cost</h2>
+<p class="lead">List prices from the vendor's pages on December 15, 2026. The ACS figure comes from our own setup record.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Item</th><th>Price</th></tr></thead>
+  <tbody>
+    <tr><th>Twilio text, US</th><td>$0.0083 for each 160-character segment, plus carrier fees</td></tr>
+    <tr><th>Twilio number, US</th><td>$1.15 a month for a local number, $2.15 for toll-free</td></tr>
+    <tr><th>Twilio Verify</th><td>$0.05 for each successful check, plus the text</td></tr>
+    <tr><th>SendGrid Essentials</th><td>From $19.95 a month, for 50,000 to 100,000 emails. The free trial is 100 a day for 60 days.</td></tr>
+    <tr><th>ACS Email</th><td>About $0.00025 for each email, with no monthly fee</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="left">10. What is left</h2>
+<ol class="steps">
+  <li><span class="n">1</span><div><b>Finish the opt-in page and resubmit the carrier campaign.</b><p>The page must work for a reviewer before the form is sent again.</p></div></li>
+  <li><span class="n">2</span><div><b>Turn on Twilio in the development environment.</b><p>Send one text to my own phone and see the delivery report come back.</p></div></li>
+  <li><span class="n">3</span><div><b>Build the SendGrid delivery reports.</b><p>Receive its Event Webhook, check the signature and update the same notification record.</p></div></li>
+  <li><span class="n">4</span><div><b>Buy the SendGrid plan and prove it.</b><p>It counts as done when an email is seen in a real inbox, not when SendGrid accepts it.</p></div></li>
+  <li><span class="n">5</span><div><b>Plan the end of ACS Email.</b><p>Development can move to SendGrid too. The deadline is September 30, 2028, and the change is mostly settings once step 3 is done.</p></div></li>
+</ol>
+
+<h2 id="sources">11. Sources</h2>
+<div class="card"><ul>
+  <li><b>OmniTenant:</b> the decision records on email, text messages and notifications (ADR 0006, 0008 and 0027), the SendGrid and Twilio runbooks, the sender and callback code, and the Jira records for the first deliveries.</li>
+  <li><a href="https://www.twilio.com/en-us/sms/pricing/us">Twilio: US text message prices</a></li>
+  <li><a href="https://www.twilio.com/en-us/verify/pricing">Twilio: Verify prices</a></li>
+  <li><a href="https://www.twilio.com/en-us/products/email-api/pricing">Twilio SendGrid: email prices</a></li>
+  <li><a href="https://www.twilio.com/docs/sendgrid/for-developers/tracking-events/event">Twilio SendGrid: Event Webhook</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/acs-retirement-and-breaking-changes-guide">Microsoft: ACS retirement guide</a></li>
+</ul></div>
+
+<footer>How Twilio and SendGrid are used in OmniTenant · Andrew Ahr · December 15, 2026</footer>
+</div>
+</body>
+</html>

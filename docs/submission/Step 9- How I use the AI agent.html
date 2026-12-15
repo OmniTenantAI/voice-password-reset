@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>How do I use the AI agent?</title>
+<meta name="claude:search" content="A one-page description of how one developer runs software projects with Claude as the coding agent: which model is used for what, how Jira is set up from an Excel plan, how sprints are named, given goals and filled with tasks, how documentation and handovers are kept, how several sessions run at once, and which decisions stay with the person. Numbered sections with tables, an example sprint and the prompts used. A working-practice guide or AI workflow write-up.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a head with the short answer and a topic list, then ten numbered sections in the order the
+     work happens. Same tokens as the call sheets and the "How AI was used" page. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+    --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 1rem)}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.55;
+    padding:calc(1.2rem + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(2.5rem + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  }
+  .wrap{max-width:900px;margin:0 auto}
+  a{color:var(--accent)}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:.95rem 1.1rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-size:1.55rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 .6rem;text-wrap:balance}
+  .head p{margin:.35rem 0 0}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem;margin:.7rem 0 0;font-size:.92rem}
+  dt{color:var(--muted)}
+  dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:560px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:.4rem}}
+
+  .topics{margin:.9rem 0 0;padding:.7rem 0 0;border-top:1px solid var(--line);list-style:none;display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;font-size:.88rem}
+  .topics a{text-decoration:none;font-weight:500}
+  .topics a:hover{text-decoration:underline}
+
+  h2{font-family:var(--display);font-size:1.15rem;letter-spacing:-.01em;margin:2.1rem 0 .4rem;text-wrap:balance}
+  h3{font-family:var(--display);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:1.2rem 0 .45rem}
+  .lead{margin:0 0 .8rem}
+  .after{margin:.7rem 0 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.8rem 1.1rem}
+  .card ul,.card ol{margin:0;padding-left:1.2rem}
+  .card li{margin:.35rem 0}
+  .card li::marker{color:var(--accent);font-weight:600}
+
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:.8rem}
+  .two .card p{margin:.2rem 0 0}
+  .name{font-family:var(--display);font-weight:700;font-size:1.02rem;margin:0}
+
+  .example{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--warm);border-radius:0 10px 10px 0;padding:.85rem 1.1rem}
+  .example .label{color:var(--warm)}
+  .example ol{margin:.4rem 0 0;padding-left:1.2rem}
+  .example li{margin:.3rem 0}
+  .example p:last-child{margin-bottom:0}
+
+  .steps{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+  .steps li{display:grid;grid-template-columns:2rem 1fr;gap:0 .6rem;padding:.7rem 1.1rem;border-bottom:1px solid var(--line)}
+  .steps li:last-child{border-bottom:0}
+  .steps .n{font-family:var(--display);font-weight:700;font-size:1.2rem;line-height:1.3;color:var(--accent);font-variant-numeric:tabular-nums}
+  .steps p{margin:.1rem 0 0}
+
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{border-collapse:collapse;width:100%;min-width:620px;font-size:.92rem}
+  th,td{text-align:left;vertical-align:top;padding:.6rem .8rem;border-bottom:1px solid var(--line)}
+  thead th{font-family:var(--display);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  tbody th{font-weight:600;width:25%}
+  tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+
+  .prompts{display:grid;gap:.6rem}
+  .prompts div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.7rem 1.1rem}
+  .prompts .when{color:var(--muted);font-size:.85rem;margin:0 0 .3rem}
+  .prompts blockquote{margin:0;background:var(--accent-soft);border-radius:6px;padding:.5rem .7rem}
+
+  footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+  @media print{body{background:#fff}.card,.example,.steps li,.prompts div,tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <p class="label">Working with AI</p>
+  <h1>How do I use the AI agent?</h1>
+  <p>I run Claude the way I would run a development team. The work is planned in Jira, done in sprints, and checked before it counts as finished. Claude does the analysis, the design, the code and the tests. I set the direction, make the decisions and approve anything that cannot easily be undone.</p>
+  <dl>
+    <dt>Agent</dt><dd>Claude Code</dd>
+    <dt>Models</dt><dd>Opus 5.5 most of the time, Fable 5.2 at High or Medium effort</dd>
+    <dt>Planning</dt><dd>Jira: epics, stories and tasks, worked in sprints</dd>
+    <dt>Examples from</dt><dd>OmniTenant, a property-management API I am building in C# and .NET</dd>
+  </dl>
+  <ul class="topics">
+    <li><a href="#short">1. Start to finish</a></li>
+    <li><a href="#models">2. Models</a></li>
+    <li><a href="#jira">3. Jira setup</a></li>
+    <li><a href="#sprint">4. Planning a sprint</a></li>
+    <li><a href="#run">5. Running it</a></li>
+    <li><a href="#docs">6. Documentation and handover</a></li>
+    <li><a href="#fast">7. Going faster</a></li>
+    <li><a href="#control">8. Staying in control</a></li>
+    <li><a href="#close">9. Closing it</a></li>
+    <li><a href="#prompts">10. What I type</a></li>
+  </ul>
+</header>
+
+<h2 id="short">1. Start to finish</h2>
+<p class="lead">Every project follows the same path. Steps 4 to 6 repeat for each sprint.</p>
+<ol class="steps">
+  <li><span class="n">1</span><div><p class="name">I describe the goal</p><p>I create the Jira space and tell Claude what I am trying to build.</p></div></li>
+  <li><span class="n">2</span><div><p class="name">Claude writes the plan</p><p>It produces an Excel file with the epics, stories and tasks.</p></div></li>
+  <li><span class="n">3</span><div><p class="name">I review it, then it goes into Jira</p><p>I correct the file first. Only then does Claude import it.</p></div></li>
+  <li><span class="n">4</span><div><p class="name">We set up a sprint</p><p>It gets a name, goals and a set of tasks. I do this myself or have Claude propose it.</p></div></li>
+  <li><span class="n">5</span><div><p class="name">Claude works the sprint</p><p>It picks the right first task and keeps going, one task after another. It updates the documentation as it goes, and comes to me when it needs a decision.</p></div></li>
+  <li><span class="n">6</span><div><p class="name">We close the sprint</p><p>The work is deployed, checked and written down, and the next sprint is prepared.</p></div></li>
+</ol>
+
+<h2 id="models">2. Which model I use, and when</h2>
+<p class="lead">I choose the model for the work in front of me. Opus 5.5 does most of it. I bring in Fable 5.2 for particular jobs and set its effort by how complex the task is.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Model</th><th scope="col">What I use it for</th><th scope="col">Example</th></tr></thead>
+  <tbody>
+    <tr>
+      <th scope="row">Opus 5.5</th>
+      <td>Most of the analysis, design and coding.</td>
+      <td>Working through a sprint of fixes where each ticket already named the files and the first test to write.</td>
+    </tr>
+    <tr>
+      <th scope="row">Fable 5.2, High effort</th>
+      <td>The complex tasks, where missing something subtle would be expensive.</td>
+      <td>Verifying a full code review before I built a sprint on its findings.</td>
+    </tr>
+    <tr>
+      <th scope="row">Fable 5.2, Medium effort</th>
+      <td>Less complex tasks, where High would cost more time and usage than it returns.</td>
+      <td>A well-defined task with few unknowns.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<p class="after"><strong>A second opinion comes from a fresh session.</strong> A session that checks its own conclusions tends to confirm them. For that code review, I started a new one, gave it only what it needed, and had it answer from the code before it read the first review.</p>
+
+<h2 id="jira">3. Setting up Jira</h2>
+<p class="lead">The plan exists before the code does. I review it as a spreadsheet because it is quicker to correct a row there than a few hundred tickets in Jira.</p>
+<div class="card">
+  <ol>
+    <li><strong>I create the space</strong> in Jira, one for each part of the system. The API, the web front end and the Azure environment each have their own.</li>
+    <li><strong>I explain what I want to build,</strong> and Claude drafts the Excel file: one row per item, with its type, summary, description, parent epic, story points and labels.</li>
+    <li><strong>I review the file.</strong> I look for missing work, tasks that are too large, and anything in the wrong order.</li>
+    <li><strong>Claude imports it,</strong> and the rows become the backlog.</li>
+  </ol>
+</div>
+
+<h3>How the work is broken down</h3>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Level</th><th scope="col">What it is</th><th scope="col">Example</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Epic</th><td>A whole capability. It usually takes more than one task and sometimes more than one sprint.</td><td>Inspections and unit turns</td></tr>
+    <tr><th scope="row">Story</th><td>Something a user can do once it is finished.</td><td>A tenant signs off on a move-out report or disputes it</td></tr>
+    <tr><th scope="row">Task</th><td>One piece of work that can be built, tested and merged on its own.</td><td>Compare the move-out inspection with the move-in</td></tr>
+    <tr><th scope="row">Sub-task</th><td>A step inside a task, used when the task needs more detail.</td><td>Add the table and its migration</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="after"><strong>Each task says how we will know it is done.</strong> The move-out task above ends with "every deduction on the Security Deposit Ledger can cite an inspection item." Claude builds to that line, and I check against it.</p>
+<p class="after"><strong>New work gets a ticket too.</strong> When Claude finds a bug along the way, it files a ticket. The ticket does not start until it is in a sprint.</p>
+
+<h2 id="sprint">4. Planning a sprint</h2>
+<p class="lead">There are two ways this happens. Either way, the sprint has a name, goals, and tasks in order before any work starts.</p>
+<div class="two">
+  <div class="card"><p class="name">I build it</p><p>I create the sprint in Jira, name it, write the goals and pick the tasks. I often ask Claude to check my list for anything missing or out of place.</p></div>
+  <div class="card"><p class="name">Claude proposes it</p><p>Claude reads the backlog and comes back with a name, goals, an ordered task list, and what it left out and why. I change what I disagree with.</p></div>
+</div>
+
+<h3>The name</h3>
+<p class="lead">A number and a short phrase that says what the sprint is about. The first sprints were named for the area being built, such as "Sprint 4 - Leases". Later names describe the result, which makes them easier to remember and shows when a task does not belong.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Sprint</th><th scope="col">What it delivered</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">11: Rent Pays Itself</th><td>Automatic rent payments, with a receipt for every one</td></tr>
+    <tr><th scope="row">13: Paper Trail</th><td>Invoices, receipts and reports as branded PDFs</td></tr>
+    <tr><th scope="row">16: Every Cent, Once</th><td>Fixes only: every payment counted, and none taken twice</td></tr>
+    <tr><th scope="row">25: Move In, Move Out</th><td>Inspections, deposit deductions and getting empty units ready</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>The goals</h3>
+<div class="card">
+  <ul>
+    <li><strong>Three to five of them,</strong> few enough to keep in mind.</li>
+    <li><strong>Each is a result, not an activity.</strong> "A deposit deduction can be defended" rather than "work on inspections".</li>
+    <li><strong>Each names its tickets,</strong> so a goal without work, or work without a goal, stands out.</li>
+    <li><strong>The order of work is written with them,</strong> and often what is out of scope as well.</li>
+  </ul>
+</div>
+
+<h3>How the tasks are selected</h3>
+<p class="lead">These are the questions asked of each candidate in the backlog.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Criterion</th><th scope="col">The question</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Unfinished work</th><td>Was it started in the last sprint? Carried-over work is considered first.</td></tr>
+    <tr><th scope="row">Fit</th><td>Does it serve one of the sprint's goals?</td></tr>
+    <tr><th scope="row">Ready</th><td>Can it be finished now, or is it waiting on a decision, an account or another person?</td></tr>
+    <tr><th scope="row">Dependencies</th><td>Does other work need it? A design decision or shared piece comes before what builds on it.</td></tr>
+    <tr><th scope="row">Risk</th><td>Does it affect money, security or someone's data? Those fixes come before new features.</td></tr>
+    <tr><th scope="row">Deadline</th><td>Is there an outside date? Year-end tax forms went first in their sprint because of January.</td></tr>
+    <tr><th scope="row">Size</th><td>Do the story points fit? Some sprints have a core set and a few stretch tasks to take if there is room.</td></tr>
+    <tr><th scope="row">Proof</th><td>Is there a task to check the sprint on the development environment, and one to close it out?</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="after"><strong>What is left out is written down, with the reason.</strong> Typical reasons are that it needs an outside review, it needs an Azure change I have not approved, or it is a cleanup with no defect behind it. The same question then does not have to be answered again next sprint.</p>
+
+<h3>An example</h3>
+<div class="example">
+  <p class="label">Sprint 25: Move In, Move Out</p>
+  <p>Before this sprint, a firm could settle a deposit but had no inspection to justify it. The goals, shortened:</p>
+  <ol>
+    <li>An inspection is done on a phone and loses nothing.</li>
+    <li>A deposit deduction can be defended, and the tenant can sign off or dispute it item by item.</li>
+    <li>An empty unit is worked, not forgotten.</li>
+    <li>The last two tickets from Sprint 24 are finished.</li>
+    <li>The sprint is on the development environment and written down.</li>
+  </ol>
+  <p><strong>Order of work:</strong> the two carried-over tickets, then inspection templates, the inspection itself, the move-out comparison, the tenant's sign-off, the unit turn board and routine visits. The design decision had to be approved before the inspection was built.</p>
+</div>
+
+<h2 id="run">5. Running the sprint</h2>
+<p class="lead">I tell Claude to start the sprint and pick the appropriate first task. After that it moves from one task to the next without waiting for me. Each task goes through the same steps.</p>
+<div class="card">
+  <ol>
+    <li><strong>Read the whole ticket</strong> and move it to In Progress.</li>
+    <li><strong>Create a branch</strong> for that one task.</li>
+    <li><strong>Start a fix with a failing test,</strong> one that fails for the reason in the ticket. Then change the code.</li>
+    <li><strong>Run the tests,</strong> with the full suite before a code change is first pushed.</li>
+    <li><strong>Update the documentation</strong> that the change affects, along with the code.</li>
+    <li><strong>Open a pull request.</strong> It merges only when the automated build and tests pass.</li>
+    <li><strong>Move the ticket to Done,</strong> with a comment that links the work, and start the next one.</li>
+  </ol>
+</div>
+
+<h2 id="docs">6. Documentation and handover</h2>
+<p class="lead">The documentation is updated as we go, not at the end. A session remembers only its own conversation, so anything the next one needs has to be written down. That lets me hand specific instructions to a new session whenever I need to.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Document</th><th scope="col">What it holds</th><th scope="col">When it is updated</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Handover (handover.md)</th><td>Where the work stands, what is next, what is waiting on me, and the lessons learned. It opens onto a short current-state page and one page per topic.</td><td>During the sprint, at its close, and before a new session takes over</td></tr>
+    <tr><th scope="row">Project rules (CLAUDE.md)</th><td>The rules every session follows. Claude reads it first, every time.</td><td>When a rule changes</td></tr>
+    <tr><th scope="row">Task tracker</th><td>A checklist for one ticket, with what was tested and what was seen.</td><td>As the task is worked</td></tr>
+    <tr><th scope="row">Decision records</th><td>Each architecture decision, the options and the reason for the choice.</td><td>When I make the decision</td></tr>
+    <tr><th scope="row">API guide</th><td>How the API behaves, for whoever builds on it.</td><td>When a sprint closes</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Handing over to a new session</h3>
+<div class="card">
+  <ul>
+    <li><strong>When:</strong> the session has grown long, the work is being split, a new sprint is starting, or I want a fresh pair of eyes.</li>
+    <li><strong>First, the handover is updated,</strong> so it is true at that moment.</li>
+    <li><strong>Then the new session gets its instructions:</strong> what to read, which tickets to take and in what order, the rules that apply, what is out of scope, and what done looks like.</li>
+    <li><strong>It starts working</strong> without me explaining the project again.</li>
+  </ul>
+</div>
+<p class="after"><strong>Jira has the final word.</strong> If a document and the board disagree, the board is right and the document is corrected.</p>
+
+<h2 id="fast">7. Going faster with several sessions</h2>
+<p class="lead">When I want Claude to work fast, I tell it to use as many sessions as it can without too much degradation. Each session takes its own tickets and its own copy of the code.</p>
+<div class="two">
+  <div class="card"><p class="name">What makes it work</p>
+    <ul>
+      <li>Tickets are grouped so that two sessions do not edit the same files.</li>
+      <li>Each session gets a clear brief: its tickets, the rules and what done looks like.</li>
+      <li>One session coordinates and tells me when I am needed.</li>
+      <li>Finished sessions are archived.</li>
+    </ul>
+  </div>
+  <div class="card"><p class="name">What limits it</p>
+    <ul>
+      <li>Full test runs share one machine, so they go one at a time.</li>
+      <li>Too many sessions slow each other down. When that happens, I pause some or stagger them.</li>
+      <li>More sessions use up the plan's allowance sooner.</li>
+      <li>Tasks that depend on each other still have to wait.</li>
+    </ul>
+  </div>
+</div>
+<p class="after"><strong>For example,</strong> Sprint 20 was split across five sessions: one for the core data work, one for tests, one for the build, one for tax-form corrections, and one for the deployment and its checks.</p>
+
+<h2 id="control">8. Staying in control</h2>
+<p class="lead">Claude works on its own for long stretches, so the limits are agreed in advance.</p>
+<div class="scroll">
+<table>
+  <thead><tr><th scope="col">Claude does this on its own</th><th scope="col">Claude comes to me first</th></tr></thead>
+  <tbody>
+    <tr><td>Analyzes, designs, codes and tests</td><td>Architecture decisions, each written up with its options for me to rule on</td></tr>
+    <tr><td>Opens pull requests, which merge once the checks pass</td><td>Deployments</td></tr>
+    <tr><td>Updates tickets and documentation</td><td>Any change to Azure or GitHub settings</td></tr>
+    <tr><td>Files a ticket for a problem it finds</td><td>Sign-ins, accounts and anything that costs money</td></tr>
+    <tr><td>Moves on to the next task in the sprint</td><td>Reversing something I already decided</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>How I check the work</h3>
+<div class="card">
+  <ul>
+    <li><strong>Claude says what it ran and what it only read.</strong> Those are different kinds of evidence.</li>
+    <li><strong>Passing tests are not the finish line.</strong> A running list shows what has never been tried against a real service, and an item leaves it only when someone has seen it work.</li>
+    <li><strong>I ask for reviews of our own work.</strong> One review led to a whole sprint of fixes, with nothing new built until they were done.</li>
+    <li><strong>Secrets stay out</strong> of the code and out of the conversation.</li>
+  </ul>
+</div>
+
+<h2 id="close">9. Closing the sprint</h2>
+<div class="card">
+  <ol>
+    <li><strong>Deploy</strong> to the development environment, once, at the end, when I approve it. A deployment goes sooner only for a good reason.</li>
+    <li><strong>Check it there.</strong> New features are tried on the running system, with me signing in where a real person is needed.</li>
+    <li><strong>Report</strong> what was finished, what was not and why, and what was found along the way.</li>
+    <li><strong>Bring the documents up to date,</strong> including the handover and the API guide.</li>
+    <li><strong>Carry over</strong> anything unfinished, and prepare the next sprint.</li>
+  </ol>
+</div>
+<p class="after"><strong>The pace.</strong> Sprints are set up for two weeks, but most have closed within three days. From July 26 to December 15, 2026, the OmniTenant board has run 99 sprints, and about 1,180 tickets have been completed across its Jira spaces.</p>
+
+<h2 id="prompts">10. What I type</h2>
+<p class="lead">The instructions are short because the rules, the goals and the tickets already carry the detail. These are ones I have used, with the spelling tidied.</p>
+<div class="prompts">
+  <div><p class="when">To plan a sprint</p><blockquote>Name the sprint, give it its goals and pick the next set of tasks.</blockquote></div>
+  <div><p class="when">To check a sprint I built</p><blockquote>I created Sprint 15. Verify the tasks. Add those that I missed and remove any I should not have added.</blockquote></div>
+  <div><p class="when">To keep it moving</p><blockquote>When you are done with a task, just move on to the next until the sprint is done. Reach out if there is an issue.</blockquote></div>
+  <div><p class="when">To go faster</p><blockquote>Use multiple sessions to keep the sprint moving. Let me know when you need me.</blockquote></div>
+  <div><p class="when">To hand over to a new session</p><blockquote>Update the handover.md, then start the new session, passing the handover.</blockquote></div>
+  <div><p class="when">To question our own work</p><blockquote>Analyze what we have done this sprint. Did we do everything the best way that we should? If not, what can be better?</blockquote></div>
+</div>
+
+<footer>How do I use the AI agent? · Andrew Ahr · December 15, 2026</footer>
+</div>
+</body>
+</html>

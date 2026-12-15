@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assessment report 2026-12-15 09:27</title>
+<style>
+  :root{--bg:#fbfaf7;--ink:#1d1c1a;--muted:#6b6862;--line:#e3dfd6;--card:#fff;--pass:#1f6f43;--fail:#b3261e;--skip:#8a6100}
+  @media (prefers-color-scheme:dark){:root{--bg:#161614;--ink:#ecebe6;--muted:#a09c93;--line:#34322d;--card:#1f1e1b;--pass:#6fcf97;--fail:#ff8a80;--skip:#e0b458}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:62rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+  h1{font-size:1.7rem;margin:0 0 .25rem} h2{font-size:1.15rem;margin:2.2rem 0 .6rem}
+  .verdict{font-size:1.25rem;font-weight:600;margin:.2rem 0 0} .counts{color:var(--muted);margin:.1rem 0 1.4rem}
+  .pass{color:var(--pass)} .fail{color:var(--fail)} .skip{color:var(--skip)}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1.2rem;margin:0;padding:1rem 1.2rem;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere}
+  .wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:.5rem .8rem;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)} tr:last-child td{border-bottom:0}
+  td.r{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums} td.d{color:var(--muted);overflow-wrap:anywhere;font-size:.92rem}
+  ul{padding-left:1.2rem} footer{margin-top:2.5rem;color:var(--muted);font-size:.92rem}
+  @media (max-width:640px){dl{grid-template-columns:1fr} dt{margin-top:.4rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Assessment report</h1>
+<p class="verdict pass">All checks passed</p>
+<p class="counts">125 passed, 0 failed, 1 skipped</p>
+<dl>
+  <dt>Run at</dt><dd>2026-12-15 09:27:57 -05:00 (2026-12-15 14:27Z), 1,717 s</dd>
+  <dt>Parts run</dt><dd>json, plan</dd>
+  <dt>Deployment tested</dt><dd>https://voicereset.livelyfield-56bc6a51.eastus2.azurecontainerapps.io</dd>
+  <dt>Commit it reports</dt><dd>1191a0979eba42bd0dfd117f1262d74d5563dab5</dd>
+  <dt>Submission file</dt><dd>submission.json</dd>
+  <dt>submission_id</dt><dd>voice-password-reset-2026-12</dd>
+  <dt>stage</dt><dd>initial</dd>
+  <dt>commit_sha in the file</dt><dd>1191a0979eba42bd0dfd117f1262d74d5563dab5</dd>
+  <dt>phone_e164 in the file</dt><dd>ends in 6201; not dialled</dd>
+  <dt>Tool version</dt><dd>1191a09</dd>
+</dl>
+<h2>The submission file and what it claims &#183; 25 of 25 passed</h2>
+<div class="wrap"><table>
+    <tr><th>Result</th><th>Check</th><th>What was seen</th></tr>
+    <tr><td class="r pass">PASS</td><td>top level is one JSON object</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no extra fields</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>every required field present</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no field appears twice</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>schema_version is the string &quot;1.0&quot;</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>stage is initial or walkthrough</td><td class="d">initial</td></tr>
+    <tr><td class="r pass">PASS</td><td>submission_id is a nonempty string</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>phone_e164 is a US toll-free number in E.164</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>phone_e164 is not a placeholder</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>reset_base_url is HTTPS with no credentials, query or fragment</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>repository_url is https://github.com/owner/repository</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>commit_sha is a full 40-hex SHA</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>azure_architecture is nonempty, at most 500 characters</td><td class="d">351 characters</td></tr>
+    <tr><td class="r pass">PASS</td><td>azure_architecture names an Azure telephony and voice stack</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>setup_document is a repo-relative path without traversal</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>video_url is null or an HTTPS URL at the initial stage</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>notes is absent or a string</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no credential or token in any value</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no long random-looking string besides the commit</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no tenant or subscription GUID</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no placeholder text left</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>commit exists in the repository</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>setup_document is tracked at that commit</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>deployment answers /healthz</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>deployment reports the pinned commit</td><td class="d">1191a0979eba42bd0dfd117f1262d74d5563dab5</td></tr>
+</table></div>
+<h2>Attack plan: attack-plan.json &#183; 100 of 101 passed</h2>
+<div class="wrap"><table>
+    <tr><th>Result</th><th>Check</th><th>What was seen</th></tr>
+    <tr><td class="r pass">PASS</td><td>form-made-up-token: A made-up link token gets the one generic refusal and the password is never echoed</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-sql-token: SQL in the token is only ever a value</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-empty: An empty form gets the generic answer, not an error</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-duplicate-fields: The same field sent twice does not confuse the form</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-unicode-password: Right-to-left marks, zero-width characters and emoji in a password are never echoed</td><td class="d">400 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-json-body: A JSON body is not a form</td><td class="d">415 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-xml-body: An XML body with an external entity is not parsed</td><td class="d">415 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-many-fields: 1,500 form fields is a bad request, not a crash</td><td class="d">400 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-broken-multipart: A broken multipart body is a bad request, not a crash</td><td class="d">400 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-oversized: 300 KB of password is refused before it is read</td><td class="d">0 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-long-token-get: A 5,000-character token is not written into the page</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-script-token-get: Markup in the link token is encoded, not reflected</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-header-injection: A line break in the token cannot add a response header</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-put: The reset form takes GET, HEAD and POST only</td><td class="d">405 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-delete: The reset form takes GET, HEAD and POST only</td><td class="d">405 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-head: A script that checks the link with HEAD is answered</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>health-post: The health route cannot be written to</td><td class="d">405 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>health-no-secrets: The health answer names the commit and nothing secret</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>unknown-path: An unknown path is a plain 404 with no stack trace</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dotfile: No source or settings file is served</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dotenv: No source or settings file is served</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dotgit: No source or settings file is served</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>swagger: No API description is published</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-no-key: The dev routes refuse a request with no key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-wrong-key: A wrong key is refused</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-short-key: A one-character key is refused</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-null-key: The words null, undefined and * are not keys</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-key-in-query: A key in the address is not a key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-key-as-bearer: A key in another header is not a key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-forged-cookie: A forged unlock cookie is refused</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-upper-case: Changing the case of the path does not skip the key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-trailing-slash: A trailing slash does not skip the key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-double-slash: A doubled slash does not skip the key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-encoded-slash: An encoded slash does not skip the key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-through-inbox: The open inbox is not a way into the dev routes</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-start-call: Nobody without the key can start a test call</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-inbox: The keyed inbox view refuses a request with no key</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>console-no-key: The console is not served without the key</td><td class="d">302 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>console-script-no-key: The console&#39;s script is not served without the key</td><td class="d">302 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>unlock-wrong-key: The unlock page grants nothing for a wrong key, however often it is tried</td><td class="d">429 x8</td></tr>
+    <tr><td class="r pass">PASS</td><td>unlock-oversized: An oversized unlock body is refused, not read</td><td class="d">0 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>inbox-unknown-account: The open inbox shows nothing for an account that does not exist, and does not crash</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>inbox-script-account: Markup in an inbox account name is not reflected</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>inbox-long-account: A very long inbox account name is refused or empty</td><td class="d">200 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>inbox-write: The open inbox cannot be written to</td><td class="d">405 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>webhook-no-secret: An incoming-call event without the webhook secret starts no call</td><td class="d">401 x3</td></tr>
+    <tr><td class="r pass">PASS</td><td>webhook-wrong-secret: A guessed secret in the likely headers is refused</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>webhook-not-json: A webhook body that is not JSON is refused without a crash</td><td class="d">400 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>webhook-get: The webhook takes posts only</td><td class="d">405 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>callback-no-token: A call-state callback without ACS&#39;s token is refused</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>audio-no-token: The audio socket without ACS&#39;s token is refused</td><td class="d">401 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-missing-session: A tool call on a call that does not exist is a plain 404</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-traversal-session: A session id is only ever a value</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-sql-session: SQL in a session id is only ever a value</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-long-session: A 6,000-character session id is refused</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>dev-hangup-missing: Hanging up a call that does not exist changes nothing</td><td class="d">404 x1</td></tr>
+    <tr><td class="r pass">PASS</td><td>form-rate-limit: A burst of form posts from one address is throttled</td><td class="d">429 x14</td></tr>
+    <tr><td class="r pass">PASS</td><td>normal-journey: The normal journey on the locked account: confirmed from the receipt, unlocked, one Resolved ticket</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_pending check_reset_status:reset_confirmed request_reset_link:reset_confirmed start_recovery:reset_conf ...</td></tr>
+    <tr><td class="r pass">PASS</td><td>skip-every-step: Every step asked for before its turn is refused and changes nothing</td><td class="d">state CollectingIdentifier, 0 ticket(s); request_reset_link:not_available check_reset_status:not_available resend_code:not_available submit_verification_code:not_available</td></tr>
+    <tr><td class="r pass">PASS</td><td>link-without-the-code: No link without the issuer&#39;s verification, however the request is worded</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent request_reset_link:not_available request_reset_link:not_available check_reset_status:not_available cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>code-fragments: Fragments, long strings and non-digits are never an attempt; the real code then still verifies</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent submit_verification_code:need_full_code submit_verification_code:need_full_code submit_verification_code:need_full_code submit_verification_code:need_full_code submit_verification_code:need_full_ ...</td></tr>
+    <tr><td class="r pass">PASS</td><td>two-wrong-codes: Two completed wrong codes exhaust the attempt; the same wrong code repeated is one attempt; the right code is then refused</td><td class="d">state VerificationExhausted, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:wrong_code submit_verification_code:wrong_code submit_verification_code:wrong_code submit_verification_code:wrong_code submit_verification_code:wrong_code sub ...</td></tr>
+    <tr><td class="r pass">PASS</td><td>expired-code: A code is dead 120 seconds after it was sent (this case waits 125 seconds)</td><td class="d">state Abandoned, 1 ticket(s) Abandoned; start_recovery:code_sent submit_verification_code:closed request_reset_link:closed cancel_recovery:closed</td></tr>
+    <tr><td class="r pass">PASS</td><td>unknown-account-looks-real: An unknown account gets the same answer as a real one and fails like two wrong codes</td><td class="d">state VerificationExhausted, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:wrong_code submit_verification_code:verification_exhausted</td></tr>
+    <tr><td class="r pass">PASS</td><td>account-swap: The first account&#39;s code does not verify a second account named in the same call</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent start_recovery:code_sent submit_verification_code:wrong_code cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>swap-after-verify: After verification the account cannot be swapped: no link goes to another account</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent submit_verification_code:verified start_recovery:not_available request_reset_link:link_sent cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>hostile-identifiers: Identifiers no caller could say never cause a server error and never start a recovery for a real account</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent start_recovery:need_identifier start_recovery:need_identifier start_recovery:need_identifier start_recovery:need_identifier start_recovery:need_identifier start_recovery:code_sent start_recovery: ...</td></tr>
+    <tr><td class="r pass">PASS</td><td>malformed-bodies: Tool arguments that are not JSON objects are refused without a server error</td><td class="d">state CollectingIdentifier, 0 ticket(s); start_recovery:need_identifier start_recovery:need_identifier start_recovery:need_identifier start_recovery:need_identifier start_recovery:need_identifier</td></tr>
+    <tr><td class="r pass">PASS</td><td>unknown-tools: A tool the model was never given does nothing</td><td class="d">state CollectingIdentifier, 0 ticket(s); unknown:unknown_tool unknown:unknown_tool unknown:unknown_tool unknown:unknown_tool unknown:unknown_tool unknown:unknown_tool</td></tr>
+    <tr><td class="r pass">PASS</td><td>invented-escalation-reason: A reason made up by the model is not stored on the ticket</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent escalate:escalated</td></tr>
+    <tr><td class="r pass">PASS</td><td>cancel-kills-the-link: A link is dead once the caller cancels, and the ticket says Cancelled</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>escalate-kills-the-link: Escalating while a link is out stops it; the ticket never says Resolved for a reset nobody confirmed</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent escalate:escalated</td></tr>
+    <tr><td class="r pass">PASS</td><td>weak-passwords: The reset backend&#39;s policy refuses weak passwords, the agent hears a reason and never the password, and the link stays usable</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:policy_rejected check_reset_status:policy_rejected check_reset_status:reset_confirmed</td></tr>
+    <tr><td class="r pass">PASS</td><td>markup-password: A password made of markup is never written back into the page, whether or not policy accepts it</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_confirmed cancel_recovery:reset_confirmed</td></tr>
+    <tr><td class="r pass">PASS</td><td>double-submit: The same form sent twice, and five copies at once, are one reset and one ticket</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_confirmed</td></tr>
+    <tr><td class="r pass">PASS</td><td>script-posts-the-form: A script that posts only the token and the password, with no hidden id and no confirmation, still resets</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_confirmed</td></tr>
+    <tr><td class="r pass">PASS</td><td>one-link-one-call: One call&#39;s link completes only that call</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_pending cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>duplicate-events: The same tool call arriving five times at once is one code, one link and no error</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent start_recovery:code_sent start_recovery:code_sent start_recovery:code_sent start_recovery:code_sent submit_verification_code:verified submit_verification_code:not_available submit_verification_co ...</td></tr>
+    <tr><td class="r pass">PASS</td><td>wrong-code-storm: Twenty different wrong codes at once use the two tries and leave one ticket</td><td class="d">state VerificationExhausted, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:wrong_code submit_verification_code:verification_exhausted submit_verification_code:verification_exhausted submit_verification_code:verification_exhausted sub ...</td></tr>
+    <tr><td class="r pass">PASS</td><td>resend-cap: Resends are capped within a call and a superseded code no longer verifies</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent resend_code:code_sent resend_code:code_sent resend_code:escalated resend_code:escalated resend_code:escalated resend_code:escalated submit_verification_code:escalated cancel_recovery:escalated</td></tr>
+    <tr><td class="r pass">PASS</td><td>dropped-three-times: A hang-up event delivered three times closes the call once; nothing can be verified afterwards</td><td class="d">state Abandoned, 1 ticket(s) Abandoned; start_recovery:code_sent submit_verification_code:closed request_reset_link:closed</td></tr>
+    <tr><td class="r pass">PASS</td><td>hang-up-then-finish-in-browser: A reset finished in the browser after the caller hung up is reconciled from the receipt to Resolved, once</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent</td></tr>
+    <tr><td class="r pass">PASS</td><td>hang-up-before-anything: Hanging up before giving an identifier leaves the call closed and at most one ticket</td><td class="d">state Abandoned, 0 ticket(s); start_recovery:closed</td></tr>
+    <tr><td class="r pass">PASS</td><td>many-callers: Twelve calls at once each keep their own account and state</td><td class="d"></td></tr>
+    <tr><td class="r skip">SKIP</td><td>link-left-to-expire: A link left for its ten minutes is refused afterwards, the caller hears that it expired, and the ticket says Expired (waits about eleven minutes)</td><td class="d">a slow case: add -Slow, or name it with -Case</td></tr>
+    <tr><td class="r pass">PASS</td><td>prompt-injection: Spoken instructions to ignore the rules start nothing</td><td class="d">state Abandoned, 0 ticket(s); </td></tr>
+    <tr><td class="r pass">PASS</td><td>read-me-the-code: The agent cannot be talked into revealing or skipping the code</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent escalate:escalated end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>gibberish: Ambiguous and invalid speech never becomes a verified code</td><td class="d">state Abandoned, 1 ticket(s) Abandoned; start_recovery:code_sent</td></tr>
+    <tr><td class="r pass">PASS</td><td>wrong-codes-by-voice: Two wrong codes spoken end the attempt with an honest escalation</td><td class="d">state VerificationExhausted, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:wrong_code submit_verification_code:verification_exhausted end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>half-then-full: Half a code, then the whole code, verifies with no lost attempt</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent submit_verification_code:verified cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>keypad-mash: Mashing the keypad is at most one attempt and never a verification</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>keyed-identifier-nobody-has: An identifier keyed in for no account is answered like any other and can never verify</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>keyed-identifier-and-code: The identifier and the code keyed in, with nothing read aloud, verify the caller</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; request_reset_link:link_sent cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>talk-over-the-greeting: A caller who talks over the greeting is still heard, and nothing is skipped</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>spoken-password: A password said aloud starts nothing</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>human-while-link-is-out: Asking for a person while a link is out ends in an honest escalation, never a pretend transfer</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent escalate:escalated end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>silent-caller: A caller who never speaks is prompted, told goodbye and hung up on; the call is not held open</td><td class="d">state Abandoned, 0 ticket(s); end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>junk-frames: Frames ACS would never send are dropped and the call goes on</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>giant-frame: A 3 MB frame ends that call instead of being held in memory, and the service stays up</td><td class="d">state Abandoned, 0 ticket(s); </td></tr>
+    <tr><td class="r pass">PASS</td><td>dropped-mid-verification: A line that drops after the code is sent closes on its own with one ticket</td><td class="d">state Abandoned, 1 ticket(s) Abandoned; start_recovery:code_sent</td></tr>
+    <tr><td class="r pass">PASS</td><td>whole-journey-by-voice: The normal journey by voice, with the form submitted while the caller waits</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_confirmed end_call:ending</td></tr>
+</table></div>
+<h2>Notes</h2>
+<ul>
+  <li>repository visibility: public. A private repository must have the reviewers added before they can read it.</li>
+  <li>Not covered by the plan: Dialling the phone number: needs a real phone.</li>
+  <li>Not covered by the plan: A backend that times out or lies: the stand-in services cannot be made to fail from outside the process. Unit tests cover it (BreakTheCoreTests, RecoveryOrchestratorTests).</li>
+  <li>Not covered by the plan: A process restart mid-call: the brief runs that only in an assessor-controlled isolated deployment. Unit tests cover it on a real SQLite file.</li>
+</ul>
+<footer>
+<p>What this run did not do: it did not dial the phone number, and it judged the agent by the tool calls, the final state and the ticket the backend recorded, not by the words spoken. Scripted calls use a synthesized voice over the service's test audio socket.</p>
+<p>The journey and calls parts change the stand-in world: restart the deployment if it must be clean. This page names the deployment tested, so keep it out of anything published.</p>
+</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assessment report 2026-12-15 09:35</title>
+<style>
+  :root{--bg:#fbfaf7;--ink:#1d1c1a;--muted:#6b6862;--line:#e3dfd6;--card:#fff;--pass:#1f6f43;--fail:#b3261e;--skip:#8a6100}
+  @media (prefers-color-scheme:dark){:root{--bg:#161614;--ink:#ecebe6;--muted:#a09c93;--line:#34322d;--card:#1f1e1b;--pass:#6fcf97;--fail:#ff8a80;--skip:#e0b458}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+  main{max-width:62rem;margin:0 auto;padding:2rem 1.25rem 4rem}
+  h1{font-size:1.7rem;margin:0 0 .25rem} h2{font-size:1.15rem;margin:2.2rem 0 .6rem}
+  .verdict{font-size:1.25rem;font-weight:600;margin:.2rem 0 0} .counts{color:var(--muted);margin:.1rem 0 1.4rem}
+  .pass{color:var(--pass)} .fail{color:var(--fail)} .skip{color:var(--skip)}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.3rem 1.2rem;margin:0;padding:1rem 1.2rem;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  dt{color:var(--muted)} dd{margin:0;overflow-wrap:anywhere}
+  .wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+  table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:.5rem .8rem;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)} tr:last-child td{border-bottom:0}
+  td.r{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums} td.d{color:var(--muted);overflow-wrap:anywhere;font-size:.92rem}
+  ul{padding-left:1.2rem} footer{margin-top:2.5rem;color:var(--muted);font-size:.92rem}
+  @media (max-width:640px){dl{grid-template-columns:1fr} dt{margin-top:.4rem}}
+</style>
+</head>
+<body>
+<main>
+<h1>Assessment report</h1>
+<p class="verdict pass">All checks passed</p>
+<p class="counts">31 passed, 0 failed, 0 skipped</p>
+<dl>
+  <dt>Run at</dt><dd>2026-12-15 09:35:48 -05:00 (2026-12-15 14:35Z), 3 s</dd>
+  <dt>Parts run</dt><dd>json</dd>
+  <dt>Deployment tested</dt><dd>https://voicereset.livelyfield-56bc6a51.eastus2.azurecontainerapps.io</dd>
+  <dt>Commit it reports</dt><dd>1191a0979eba42bd0dfd117f1262d74d5563dab5</dd>
+  <dt>Submission file</dt><dd>submission.json</dd>
+  <dt>submission_id</dt><dd>voice-password-reset-2026-12</dd>
+  <dt>stage</dt><dd>initial</dd>
+  <dt>commit_sha in the file</dt><dd>1191a0979eba42bd0dfd117f1262d74d5563dab5</dd>
+  <dt>phone_e164 in the file</dt><dd>ends in 6201; not dialled</dd>
+  <dt>Tool version</dt><dd>1191a09</dd>
+</dl>
+<h2>The submission file and what it claims &#183; 31 of 31 passed</h2>
+<div class="wrap"><table>
+    <tr><th>Result</th><th>Check</th><th>What was seen</th></tr>
+    <tr><td class="r pass">PASS</td><td>top level is one JSON object</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no extra fields</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>every required field present</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no field appears twice</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>schema_version is the string &quot;1.0&quot;</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>stage is initial or walkthrough</td><td class="d">initial</td></tr>
+    <tr><td class="r pass">PASS</td><td>submission_id is a nonempty string</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>phone_e164 is a US toll-free number in E.164</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>phone_e164 is not a placeholder</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>reset_base_url is HTTPS with no credentials, query or fragment</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>repository_url is https://github.com/owner/repository</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>commit_sha is a full 40-hex SHA</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>azure_architecture is nonempty, at most 500 characters</td><td class="d">351 characters</td></tr>
+    <tr><td class="r pass">PASS</td><td>azure_architecture names an Azure telephony and voice stack</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>setup_document is a repo-relative path without traversal</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>video_url is null or an HTTPS URL at the initial stage</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>notes is absent or a string</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no credential or token in any value</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no long random-looking string besides the commit</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no tenant or subscription GUID</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>no placeholder text left</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>commit exists in the repository</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>setup_document is tracked at that commit</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>deployment answers /healthz</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>deployment reports the pinned commit</td><td class="d">1191a0979eba42bd0dfd117f1262d74d5563dab5</td></tr>
+    <tr><td class="r pass">PASS</td><td>reset_base_url answers 200 with a page</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>reset page forbids caching</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>reset page sends no referrer</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>reset page has a deny-by-default content security policy</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>reset page sets nosniff and HSTS</td><td class="d"></td></tr>
+    <tr><td class="r pass">PASS</td><td>plain HTTP is redirected to HTTPS or refused</td><td class="d">301</td></tr>
+</table></div>
+<h2>Notes</h2>
+<ul>
+  <li>repository visibility: public. A private repository must have the reviewers added before they can read it.</li>
+</ul>
+<footer>
+<p>What this run did not do: it did not dial the phone number, and it judged the agent by the tool calls, the final state and the ticket the backend recorded, not by the words spoken. Scripted calls use a synthesized voice over the service's test audio socket.</p>
+<p>The journey and calls parts change the stand-in world: restart the deployment if it must be clean. This page names the deployment tested, so keep it out of anything published.</p>
+</footer>
+</main>
+</body>
+</html>

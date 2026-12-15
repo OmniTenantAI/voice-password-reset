@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>What can replace ACS?</title>
+<meta name="claude:search" content="A one-page comparison of what can replace Azure Communication Services, which Microsoft retires as a standalone product on September 30, 2028. It lists the Microsoft option and named partners for each service (SMS, email, phone numbers, call automation, chat, WhatsApp, rooms, job router), covers voice bots, and gives a way to choose, an order of work and official sources. A migration options guide.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a head with the short answer and a topic list, then numbered sections. Same tokens as the call sheets. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+    --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box}
+  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 1rem)}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.55;
+    padding:calc(1.2rem + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(2.5rem + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  }
+  .wrap{max-width:900px;margin:0 auto}
+  a{color:var(--accent)}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:.95rem 1.1rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-size:1.55rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 .6rem;text-wrap:balance}
+  .head p{margin:.35rem 0 0}
+  dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem;margin:.7rem 0 0;font-size:.92rem}
+  dt{color:var(--muted)}
+  dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:560px){dl{grid-template-columns:1fr;gap:0}dd{margin-bottom:.4rem}}
+
+  .topics{margin:.9rem 0 0;padding:.7rem 0 0;border-top:1px solid var(--line);list-style:none;display:flex;flex-wrap:wrap;gap:.3rem 1.1rem;font-size:.88rem}
+  .topics a{text-decoration:none;font-weight:500}
+  .topics a:hover{text-decoration:underline}
+
+  h2{font-family:var(--display);font-size:1.15rem;letter-spacing:-.01em;margin:2.1rem 0 .4rem;text-wrap:balance}
+  h3{font-family:var(--display);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:1.2rem 0 .45rem}
+  .lead{margin:0 0 .8rem}
+  .after{margin:.7rem 0 0}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.8rem 1.1rem}
+  .card ul,.card ol{margin:0;padding-left:1.2rem}
+  .card li{margin:.35rem 0}
+  .card li::marker{color:var(--accent);font-weight:600}
+
+  .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:.8rem}
+  .two .card p{margin:.2rem 0 0}
+  .name{font-family:var(--display);font-weight:700;font-size:1.02rem;margin:0}
+
+  .example{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--warm);border-radius:0 10px 10px 0;padding:.85rem 1.1rem}
+  .example .label{color:var(--warm)}
+  .example ol{margin:.4rem 0 0;padding-left:1.2rem}
+  .example li{margin:.3rem 0}
+  .example p:last-child{margin-bottom:0}
+
+  .steps{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+  .steps li{display:grid;grid-template-columns:2rem 1fr;gap:0 .6rem;padding:.7rem 1.1rem;border-bottom:1px solid var(--line)}
+  .steps li:last-child{border-bottom:0}
+  .steps .n{font-family:var(--display);font-weight:700;font-size:1.2rem;line-height:1.3;color:var(--accent);font-variant-numeric:tabular-nums}
+  .steps p{margin:.1rem 0 0}
+
+  .scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+  table{border-collapse:collapse;width:100%;min-width:620px;font-size:.92rem}
+  th,td{text-align:left;vertical-align:top;padding:.6rem .8rem;border-bottom:1px solid var(--line)}
+  thead th{font-family:var(--display);font-size:.74rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  tbody th{font-weight:600;width:25%}
+  tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
+
+  .prompts{display:grid;gap:.6rem}
+  .prompts div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.7rem 1.1rem}
+  .prompts .when{color:var(--muted);font-size:.85rem;margin:0 0 .3rem}
+  .prompts blockquote{margin:0;background:var(--accent-soft);border-radius:6px;padding:.5rem .7rem}
+
+  code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+  footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+  @media print{body{background:#fff}.card,.example,.steps li,.prompts div,tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <p class="label">Azure Communication Services</p>
+  <h1>What can replace ACS?</h1>
+  <p>Microsoft is retiring Azure Communication Services (ACS) as a standalone product on September 30, 2028. No single product replaces all of it. Phone calls and meetings can stay with Microsoft if they move onto Teams. Text messages, and automated email to customers, need another provider. Each ACS service has to be matched to its own replacement.</p>
+  <dl>
+    <dt>Announced</dt><dd>September 23, 2026</dd>
+    <dt>Limits began</dt><dd>October 23, 2026, for anyone without an ACS resource before that date</dd>
+    <dt>Ends</dt><dd>September 30, 2028</dd>
+    <dt>Checked</dt><dd>Microsoft's and the vendors' own pages, December 15, 2026. They are listed in section 9.</dd>
+  </dl>
+  <ul class="topics">
+    <li><a href="#changing">1. What is changing</a></li>
+    <li><a href="#map">2. Replacement by service</a></li>
+    <li><a href="#microsoft">3. Staying with Microsoft</a></li>
+    <li><a href="#others">4. Other providers</a></li>
+    <li><a href="#bots">5. Voice bots</a></li>
+    <li><a href="#choose">6. How I would choose</a></li>
+    <li><a href="#order">7. Order of work</a></li>
+    <li><a href="#check">8. What to confirm first</a></li>
+    <li><a href="#sources">9. Sources</a></li>
+  </ul>
+</header>
+
+<h2 id="changing">1. What is changing</h2>
+<p class="lead">Microsoft puts every affected ACS service in one of two groups. The group decides whether the work is a replacement or an upgrade.</p>
+<div class="two">
+  <div class="card">
+    <p class="name">Retired</p>
+    <p>Gone after September 30, 2028, even when used with Teams. These need a replacement.</p>
+    <p>Email, SMS, WhatsApp (Advanced Messaging), Chat, Rooms, phone numbers bought from Microsoft (Direct Offer), Direct Routing, Job Router, and the web and mobile UI libraries.</p>
+  </div>
+  <div class="card">
+    <p class="name">Breaking change</p>
+    <p>Still available after that date, but only with a supported Teams service and a new major version of the SDK.</p>
+    <p>Voice and Video Calling, Call Automation, Audio Streaming, Call Recording, Call Diagnostics and Closed Captions.</p>
+  </div>
+</div>
+<p class="after">Until the end date, existing ACS resources keep working, with support and the current service levels. Microsoft is not promising new features. It also says it may limit the retiring services further at any time after October 23, 2026, so I would not plan new work on them.</p>
+
+<h2 id="map">2. Replacement by service</h2>
+<p class="lead">The Microsoft and partner columns come from Microsoft's own retirement guide.</p>
+<div class="scroll"><table>
+  <thead><tr><th>ACS service</th><th>Microsoft option</th><th>Partners Microsoft names</th><th>What to know</th></tr></thead>
+  <tbody>
+    <tr><th>SMS</th><td>None for general use. Dynamics 365 Contact Center, for its own customers.</td><td>Blip, Infobip, Telesign</td><td>Numbers can be ported. They must be verified again, and there may be downtime.</td></tr>
+    <tr><th>Email</th><td>High Volume Email for internal mail. Exchange Online for person-to-person mail.</td><td>Blip, Infobip, Telesign</td><td>Neither Microsoft option is meant for bulk or automated mail to customers.</td></tr>
+    <tr><th>Phone numbers (Direct Offer)</th><td>Teams Calling Plan, Operator Connect, Teams Direct Routing, Teams Phone extensibility</td><td>Infobip, Telesign</td><td>Needs Teams and Teams Phone licenses. Check that the country is covered.</td></tr>
+    <tr><th>Direct Routing</th><td>Teams Direct Routing, Teams Phone extensibility</td><td>Infobip, Telesign</td><td>Can keep the current carrier and session border controllers.</td></tr>
+    <tr><th>Call Automation</th><td>Teams Phone extensibility</td><td>None named</td><td>Not every feature carries over. See section 5.</td></tr>
+    <tr><th>Voice and video calling</th><td>Teams meeting interoperability</td><td>Infobip, Telesign</td><td>New SDK version and a Teams license.</td></tr>
+    <tr><th>Rooms</th><td>Teams meeting interoperability, Microsoft Graph</td><td>Infobip, Telesign</td><td>Similar, but there is no migration path. The app has to be changed.</td></tr>
+    <tr><th>Chat inside an app</th><td>Azure Web PubSub chat</td><td>None named</td><td>Not a drop-in. Microsoft says to check its preview status and features first.</td></tr>
+    <tr><th>Chat with Teams</th><td>Microsoft Graph chat APIs</td><td>Infobip</td><td>For people with Teams identities, not anonymous visitors.</td></tr>
+    <tr><th>WhatsApp</th><td>Dynamics 365 Contact Center</td><td>Blip, Infobip, Telesign</td><td>The number can move if the new provider supports WhatsApp's number migration.</td></tr>
+    <tr><th>Job Router</th><td>Dynamics 365 Contact Center</td><td>Luware, Talkdesk</td><td>This is a move to a contact center product, not a new API.</td></tr>
+    <tr><th>UI libraries</th><td>None</td><td>None named</td><td>Open source, so a team can keep its own copy.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="microsoft">3. Staying with Microsoft</h2>
+<p class="lead">This is the natural choice for voice and meetings when the company already uses Teams.</p>
+<div class="two">
+  <div class="card">
+    <p class="name">Teams Phone extensibility</p>
+    <p>Runs ACS Call Automation on Teams Phone numbers, so existing call code has a path forward. It still uses an ACS resource. It needs a Teams resource account, licenses and a phone connection.</p>
+  </div>
+  <div class="card">
+    <p class="name">Teams phone connections</p>
+    <p><b>Calling Plan:</b> Microsoft is the carrier. This is the closest match to Direct Offer.</p>
+    <p><b>Operator Connect:</b> a certified carrier runs the connection.</p>
+    <p><b>Direct Routing:</b> the company keeps its own carrier and equipment.</p>
+  </div>
+  <div class="card">
+    <p class="name">Dynamics 365 Contact Center</p>
+    <p>For customer service teams with agents, queues and routing. Its supported replacements are Twilio or Infobip for SMS, and Twilio for WhatsApp.</p>
+  </div>
+  <div class="card">
+    <p class="name">Microsoft 365 email</p>
+    <p>High Volume Email sends only inside the company. Exchange Online can send outside it, with limits designed for people rather than applications.</p>
+  </div>
+</div>
+
+<h2 id="others">4. Other providers</h2>
+<p class="lead">For SMS, and for automated email to customers, an outside provider is the realistic path.</p>
+<div class="scroll"><table>
+  <thead><tr><th>Provider</th><th>Could replace</th><th>Where Microsoft names it</th></tr></thead>
+  <tbody>
+    <tr><th>Twilio, with SendGrid</th><td>SMS, WhatsApp, voice, verification codes, and email through SendGrid</td><td>For Dynamics 365 SMS and WhatsApp, and for Foundry voice agents. It is not in the general retirement table.</td></tr>
+    <tr><th>Infobip</th><td>SMS, email, WhatsApp, voice, video, and chat with Teams</td><td>In the retirement guide, for more ACS services than any other partner, and for Dynamics 365 SMS.</td></tr>
+    <tr><th>Telesign</th><td>SMS, email, WhatsApp, voice and video</td><td>In the retirement guide.</td></tr>
+    <tr><th>Blip</th><td>SMS, email and WhatsApp</td><td>In the retirement guide.</td></tr>
+    <tr><th>Sinch, Vonage, Bandwidth</th><td>Voice, including audio for voice bots</td><td>As phone connections for the Voice Live API.</td></tr>
+    <tr><th>Talkdesk, Luware</th><td>Job Router and contact center routing</td><td>In the retirement guide.</td></tr>
+  </tbody>
+</table></div>
+<p class="after">I have working experience with Twilio from OmniTenant. The other providers are listed from documentation. I have not tested them or compared their prices.</p>
+
+<h2 id="bots">5. Voice bots</h2>
+<p class="lead">This is the area that needs the most care. A voice bot needs audio in both directions: the caller's voice out to the AI, and the AI's voice back into the call.</p>
+<div class="card"><ul>
+  <li><b>Connecting to AI does not keep ACS supported.</b> Microsoft says so directly. What counts is the Teams connection.</li>
+  <li><b>Audio back into the call is not confirmed for Teams Phone extensibility.</b> Its feature list shows streaming audio out of a call, and playing prompts. It does not list streaming audio back in. This has to be tested or confirmed with Microsoft.</li>
+  <li><b>Microsoft Foundry voice agents</b> now connect to phone calls through Teams Phone extensibility, Twilio or SIP. The Twilio path needs no ACS resource. The Teams and Twilio paths do not work today in a project closed off from the public network.</li>
+  <li><b>Twilio Media Streams</b> sends and receives call audio over a WebSocket, which is close to how ACS Audio Streaming works.</li>
+</ul></div>
+<div class="example" style="margin-top:.8rem">
+  <p class="label">Example: my voice password reset demo</p>
+  <p>The demo uses ACS Call Automation with two-way audio and Azure Voice Live. That setup is supported until September 30, 2028. To carry on after that, I would first try a Foundry voice agent on Teams Phone extensibility. If that could not meet the requirements, I would use Twilio for the phone connection and keep the Azure AI side.</p>
+</div>
+
+<h2 id="choose">6. How I would choose</h2>
+<p class="lead">I would start with Microsoft, and go outside only where there is a clear gap that I can write down.</p>
+<div class="scroll"><table>
+  <thead><tr><th>If the workload is</th><th>I would start with</th><th>Because</th></tr></thead>
+  <tbody>
+    <tr><th>Calls for employees who use Teams</th><td>Teams Phone</td><td>Same identity, licenses and administration.</td></tr>
+    <tr><th>An automated phone line</th><td>Teams Phone extensibility, then Twilio</td><td>Keeps the Call Automation approach, if every needed feature is supported.</td></tr>
+    <tr><th>A customer service center</th><td>Dynamics 365 Contact Center</td><td>Routing, agents and channels in one product.</td></tr>
+    <tr><th>Text alerts and reminders</th><td>Twilio or Infobip</td><td>Microsoft has no general SMS replacement.</td></tr>
+    <tr><th>Employee sign-in codes</th><td>Microsoft Entra with passkeys or an authenticator app</td><td>May remove the need for a text at all.</td></tr>
+    <tr><th>Automated email to customers</th><td>SendGrid, Infobip or another email service</td><td>The Microsoft 365 options are not built for it.</td></tr>
+    <tr><th>Automated email inside the company</th><td>High Volume Email</td><td>Made for applications and devices, and works over SMTP.</td></tr>
+    <tr><th>Chat with anonymous visitors</th><td>Azure Web PubSub chat, after a trial</td><td>Stays in Azure, but the client and identity code changes.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="order">7. Order of work</h2>
+<ol class="steps">
+  <li><span class="n">1</span><div><b>Find everything.</b><p>Use the Service Retirement workbook in Azure Advisor and Microsoft's ACS Resource Explorer. Record the owner, the traffic and the phone numbers for each resource.</p></div></li>
+  <li><span class="n">2</span><div><b>Sort it.</b><p>Mark each workload as retired, breaking change or no longer needed. Turning something off is the cheapest migration.</p></div></li>
+  <li><span class="n">3</span><div><b>Start the slow items early.</b><p>Number porting, sender registration, licenses and contracts depend on other companies.</p></div></li>
+  <li><span class="n">4</span><div><b>Put our own interface in front of the provider.</b><p>The application asks to send a message. Only one class knows who sends it. This makes the switch small and the way back easy.</p></div></li>
+  <li><span class="n">5</span><div><b>Pilot, then run both.</b><p>Move a small group first, compare delivery and call quality, and keep ACS ready as the way back. A number that has been ported is hard to move back.</p></div></li>
+  <li><span class="n">6</span><div><b>Export and close down.</b><p>Save the chat history and recordings that must be kept. Release the phone numbers before deleting the ACS resource, or charges can continue.</p></div></li>
+</ol>
+
+<h2 id="check">8. What to confirm first</h2>
+<div class="card"><ul>
+  <li><b>Features:</b> does Teams Phone extensibility support every call operation in use, including audio back into the call?</li>
+  <li><b>Countries:</b> is each number covered by a Calling Plan or an Operator Connect carrier, and can it be ported?</li>
+  <li><b>Licenses:</b> what do Teams Phone, resource accounts and outbound calling cost at the real volume?</li>
+  <li><b>SMS registration:</b> how long will the new provider take to verify the senders?</li>
+  <li><b>Security and compliance:</b> has the provider been approved for the data it will carry?</li>
+  <li><b>Dates:</b> Microsoft's Dynamics 365 page gives September 30, 2026 for both the announcement and the number limits. The main guide gives September 23 and October 23. I use the main guide. Both agree on the end date.</li>
+</ul></div>
+
+<h2 id="sources">9. Sources</h2>
+<div class="card"><ul>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/acs-retirement-and-breaking-changes-guide">Microsoft: ACS retirement and breaking changes guide</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/dynamics365/contact-center/administer/migrate-from-azure-communication-services">Microsoft: Dynamics 365 Contact Center, plan migration from ACS</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/interop/tpe/teams-phone-extensibility-capabilities">Microsoft: Teams Phone extensibility capabilities</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/interop/tpe/teams-phone-extensibility-connectivity-cost">Microsoft: Teams Phone extensibility cost and connectivity</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/voice-agent-telephony-channels">Microsoft: phone channels for Foundry voice agents</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/ai-services/speech-service/voice-live-telephony">Microsoft: Voice Live API with phone calls</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/exchange/mail-flow-best-practices/high-volume-mails-m365">Microsoft: High Volume Email</a></li>
+  <li><a href="https://learn.microsoft.com/en-us/azure/azure-web-pubsub/chat-overview">Microsoft: Azure Web PubSub chat</a></li>
+  <li><a href="https://www.twilio.com/docs/voice/media-streams">Twilio: Media Streams</a></li>
+</ul></div>
+
+<footer>What can replace ACS? · Andrew Ahr · December 15, 2026</footer>
+</div>
+</body>
+</html>

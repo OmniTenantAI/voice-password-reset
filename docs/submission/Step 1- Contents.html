@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Voice-assisted password reset exercise: files in this folder</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+  /* Layout: a head with the pinned commit, then one section per group of files, each file a row
+     with its name as a link and one or two sentences on what it is. Same tokens as the request page. */
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --fg:#161a1f; --muted:#626b75;
+    --line:#e1e6ea; --accent:#0f6e8c; --accent-soft:#e4f1f5; --warm:#8a4b1f; --warm-soft:#fbf0e7;
+    --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+    --body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:#0f1317; --surface:#171d23; --fg:#e7ecf0; --muted:#9aa5af;
+      --line:#262e36; --accent:#54b6d2; --accent-soft:#16313b; --warm:#d99b63; --warm-soft:#2e2318;
+      color-scheme:dark;
+    }
+  }
+  *{box-sizing:border-box}
+  body{
+    background:var(--bg); color:var(--fg); font-family:var(--body);
+    margin:0; font-size:15px; line-height:1.55;
+    padding:1.2rem max(16px,env(safe-area-inset-right,0px)) 2.5rem max(16px,env(safe-area-inset-left,0px));
+  }
+  .wrap{max-width:860px;margin:0 auto}
+  code{font-family:var(--mono);font-size:.9em;background:var(--accent-soft);border-radius:4px;padding:0 .25em;overflow-wrap:anywhere}
+  a{color:var(--accent);overflow-wrap:anywhere}
+  a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+  .head{
+    background:var(--surface); border:1px solid var(--line); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:.95rem 1.1rem; margin-bottom:.4rem;
+  }
+  .label{font-family:var(--display);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin:0 0 .4rem}
+  h1{font-family:var(--display);font-size:1.55rem;line-height:1.2;letter-spacing:-.015em;margin:0 0 .6rem}
+  .head p{margin:.35rem 0 0}
+  .head dl{display:grid;grid-template-columns:max-content 1fr;gap:.2rem .9rem;margin:.7rem 0 0;font-size:.9rem}
+  .head dt{color:var(--muted)}
+  .head dd{margin:0;overflow-wrap:anywhere}
+  @media (max-width:560px){.head dl{grid-template-columns:1fr;gap:0}.head dd{margin-bottom:.4rem}}
+
+  h2{font-family:var(--display);font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:1.7rem 0 .55rem}
+  .files{list-style:none;margin:0;padding:0;display:grid;gap:.55rem}
+  .file{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.75rem 1rem}
+  .file a{font-family:var(--mono);font-size:.92rem;font-weight:600;text-decoration:none}
+  .file a:hover{text-decoration:underline}
+  .file p{margin:.3rem 0 0}
+  .file .aside{color:var(--muted);font-size:.88rem}
+  .must{display:inline-block;margin-left:.5rem;font-size:.68rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--warm);background:var(--warm-soft);border-radius:999px;padding:.08rem .55rem;vertical-align:middle}
+
+  .give{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.85rem 1.1rem;display:grid;gap:1rem;grid-template-columns:1fr 1fr}
+  @media (max-width:680px){.give{grid-template-columns:1fr}}
+  .give h3{font-family:var(--display);font-size:.95rem;margin:0 0 .4rem}
+  .give ul{margin:0;padding-left:1.1rem}
+  .give li{margin:.3rem 0}
+  .give .later{grid-column:1/-1;margin:0;padding-top:.7rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
+
+  .note{margin-top:1.6rem;background:var(--warm-soft);border:1px solid var(--line);border-left:4px solid var(--warm);border-radius:0 10px 10px 0;padding:.7rem 1rem}
+  .note p{margin:0}
+  footer{margin-top:2rem;padding-top:.8rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="head">
+  <p class="label">Voice AI exercise</p>
+  <h1>Files in this folder</h1>
+  <p>This folder holds the initial submission for the voice-assisted password reset exercise, and more than the brief asks for at this stage. The service is deployed and answers calls today, and everything behind it is written down here. Each name below opens the file.</p>
+  <dl>
+    <dt>Prepared</dt><dd>2026-12-15</dd>
+    <dt>Pinned commit</dt><dd><code>1191a0979eba42bd0dfd117f1262d74d5563dab5</code></dd>
+    <dt>Stage</dt><dd>initial</dd>
+  </dl>
+</div>
+
+<h2>What you are getting</h2>
+<div class="give">
+  <div>
+    <h3>What the brief asks for</h3>
+    <ul>
+      <li><strong>The submission file,</strong> with the eleven fields in the brief's table. Step 2 sets it beside the brief, rule by rule.</li>
+      <li><strong>The pinned commit</strong> in a public repository. Your reviewers can read it without being added.</li>
+      <li><strong>The setup notes:</strong> how to build, test and run it, its boundaries and known limitations, and a log of what was verified and how.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>What I have added</h3>
+    <ul>
+      <li><strong>A working deployment.</strong> The number answers and the whole journey runs, by voice or by keypad, on stand-in accounts. Step 5 says how to call it.</li>
+      <li><strong>A guide to running it yourself,</strong> from a clone of the repository to your own machine, a container, or your own Azure with a phone number.</li>
+      <li><strong>How AI was used, and the guardrails:</strong> what the voice agent and the coding agent were each allowed to do, and where to check it.</li>
+      <li><strong>How I use the AI agent</strong> in my day-to-day work, from the plan to the finished sprint.</li>
+      <li><strong>Three pages on ACS and messaging providers:</strong> how ACS is used in this demo, what can replace it before Microsoft retires it, and how I use Twilio and SendGrid in another project.</li>
+      <li><strong>The test evidence:</strong> 100 attacks written as data, the tool that runs them, and two reports from the deployment with every check passing.</li>
+    </ul>
+  </div>
+  <p class="later">Still to come: the walkthrough video, which the brief places after your findings.</p>
+</div>
+
+<h2>The submission</h2>
+<ul class="files">
+  <li class="file">
+    <a href="submission.json">submission.json</a><span class="must">Required</span>
+    <p>The submission for the initial stage: the eleven fields in the brief's table.</p>
+  </li>
+  <li class="file">
+    <a href="Step%202-%20Submission%20compared%20with%20the%20brief.html">Step 2- Submission compared with the brief.html</a>
+    <p><code>submission.json</code> set beside the brief's field table, rule by rule.</p>
+  </li>
+</ul>
+
+<h2>The setup notes and the guide</h2>
+<ul class="files">
+  <li class="file">
+    <a href="Step%203-%20Setup%20notes.html">Step 3- Setup notes.html</a><span class="must">Required</span>
+    <p>Build, test and run commands, configuration names, boundaries, known limitations, cleanup and the verification log, set out for reading in a browser with a jump bar.</p>
+    <p class="aside">It is the text of <code>docs/SETUP.md</code> at the pinned commit. The copy in the repository is the one of record.</p>
+  </li>
+  <li class="file">
+    <a href="Step%204-%20Run%20it%20yourself.html">Step 4- Run it yourself.html</a>
+    <p>From a clone of the repository to a running service, in three levels: on your machine, in a container with no Azure, and in your own Azure with a phone number. Each level ends with a check that it worked.</p>
+    <p class="aside">It is the text of <code>docs/RUN-IT-YOURSELF.md</code> at the pinned commit. Levels 1 and 2 were run from a fresh clone as written; level 3 holds the commands the demo was built with and was not run again.</p>
+  </li>
+</ul>
+
+<h2>What I need from you</h2>
+<ul class="files">
+  <li class="file">
+    <a href="Step%205-%20What%20I%20need%20from%20you.html">Step 5- What I need from you.html</a>
+    <p>Nothing is needed before your assessment calls: the repository is public. Two questions that would help, and how to call the demo on its stand-in accounts today.</p>
+  </li>
+</ul>
+
+<h2>How AI was used</h2>
+<ul class="files">
+  <li class="file">
+    <a href="Step%206-%20How%20AI%20was%20used%20and%20the%20guardrails.html">Step 6- How AI was used and the guardrails.html</a>
+    <p>The guardrails on the voice agent, with what it is told set beside what the code enforces, and the rules I gave the AI coding agent that built the service with me.</p>
+  </li>
+  <li class="file">
+    <a href="Step%209-%20How%20I%20use%20the%20AI%20agent.html">Step 9- How I use the AI agent.html</a>
+    <p>How I work with the coding agent in general: which model I use, planning in Jira, running sprints, keeping the handover current, and which decisions stay with me.</p>
+    <p class="aside">Its examples come from another project of mine, OmniTenant. The rules for this exercise are the ones in Step 6.</p>
+  </li>
+</ul>
+
+<h2>ACS and messaging providers</h2>
+<ul class="files">
+  <li class="file">
+    <a href="Step%2012-%20How%20ACS%20was%20used.html">Step 12- How ACS was used.html</a>
+    <p>What Azure Communication Services does in this demo: one call from start to finish, which features are used, how it is set up and secured, and what real phone calls have and have not proven.</p>
+  </li>
+  <li class="file">
+    <a href="Step%2010-%20What%20can%20replace%20ACS.html">Step 10- What can replace ACS.html</a>
+    <p>Microsoft is retiring Azure Communication Services on September 30, 2028. This page matches each ACS service to its possible replacements, and covers voice bots, how I would choose, the order of work and what to confirm first.</p>
+    <p class="aside">It is based on Microsoft's and the vendors' own pages. I have worked with Twilio; I have not tested the other providers.</p>
+  </li>
+  <li class="file">
+    <a href="Step%2011-%20How%20Twilio%20and%20SendGrid%20are%20used%20in%20OmniTenant.html">Step 11- How Twilio and SendGrid are used in OmniTenant.html</a>
+    <p>How another project of mine sends text messages, verifies phone numbers and sends email, with what has been proven kept apart from what is only built.</p>
+    <p class="aside">SendGrid is the planned provider for production and has not delivered an email yet. This exercise does not depend on it.</p>
+  </li>
+</ul>
+
+<h2>Test evidence</h2>
+<ul class="files">
+  <li class="file">
+    <a href="attack-plan.json">attack-plan.json</a>
+    <p>100 attacks written as data, plus one slow case. <code>scripts/assess.ps1</code> in the repository runs them against a deployment.</p>
+    <p class="aside">This is <code>scripts/attack-plan.json</code> at the pinned commit.</p>
+  </li>
+  <li class="file">
+    <a href="Step%207-%20Full%20test%20report.html">Step 7- Full test report.html</a>
+    <p>The whole attack plan run against the deployment on 2026-12-15, on the pinned commit: 125 checks passed, none failed. 100 of the plan's 101 cases ran, 16 of them spoken calls; the one left out is the slow case, a link left to expire, which runs only on request.</p>
+    <p class="aside">The caller is synthesized, not a telephone; the real calls are in the setup notes' verification log. This run was given the deployment's address by hand, which leaves out six checks on the reset page. They are in the next report.</p>
+  </li>
+  <li class="file">
+    <a href="Step%208-%20Submission%20checks%20report.html">Step 8- Submission checks report.html</a>
+    <p>The submission checks alone, run the same day on the pinned commit with the address taken from <code>submission.json</code>: 31 passed, none failed. It includes the six on the reset page: it answers over HTTPS, forbids caching, sends no referrer, and sets its security headers.</p>
+  </li>
+</ul>
+
+<div class="note">
+  <p>The phone number and the addresses in these files are for the reviewers only.</p>
+</div>
+
+<footer>Voice-assisted password reset exercise · folder contents, 2026-12-15</footer>
+</div>
+</body>
+</html>
