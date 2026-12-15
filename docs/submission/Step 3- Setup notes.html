@@ -288,7 +288,7 @@ pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt;      # the attack pla
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt; -Case two-wrong-codes,giant-frame
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt; -Slow  # also the slow case: a link left to expire
 </code></pre>
-<p>The completed <code>docs/submission.json</code> is shared privately and is not in the repository. Without it, pass
+<p>The completed submission file is public, at <code>docs/submission/submission.json</code> on the <code>main</code> branch. It was added after the pinned commit, so a clone at that commit does not have it. Without it, pass
 <code>-Submission docs/submission.template.json</code> on any run that names <code>-BaseUrl</code> and leaves out <code>json</code>.</p>
 <p>It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
 spoken. <code>journey</code>, <code>calls</code> and <code>plan</code> change the stand-in world (passwords, the locked account, tickets), and

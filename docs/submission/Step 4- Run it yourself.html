@@ -161,7 +161,7 @@ difference between subscriptions, and see <a href="#if-something-does-not-work">
 cd voice-password-reset
 git checkout &lt;commit_sha from the submission&gt;
 </code></pre>
-<p>The repository is private; you need read access to it. Run every later command from this folder, the
+<p>The repository is public, so you need no access to clone it. Run every later command from this folder, the
 repository's root.</p>
 </section>
 <section>
@@ -204,7 +204,8 @@ ticket line with <code>outcome=Resolved</code>. The stand-in accounts are <code>
 in about a minute and a half, and ends with <code>Result: 48 passed, 0 failed, 1 skipped.</code> The skipped check is
 the one that the dev routes refuse a request without the key, which a Development run leaves open by design.
 It ends by tripping the form's rate limit for a minute.</p>
-<p>The tool reads a submission file, and the completed one is shared privately, not kept in the repository.
+<p>The tool reads a submission file. The completed one was added to the repository after the pinned commit, so a
+clone at that commit does not have it.
 <code>-Submission docs/submission.template.json</code> stands in for it on any run that names <code>-BaseUrl</code> and leaves out
 the <code>json</code> part.</p>
 <p><strong>To stop:</strong> Ctrl+C in the first terminal. <strong>To start clean:</strong> delete <code>src/VoiceReset.Api/data/</code>.</p>
