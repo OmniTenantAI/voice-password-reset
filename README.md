@@ -28,6 +28,6 @@ dotnet run --project src/VoiceReset.Api --launch-profile http
 | `tests/VoiceReset.Tests` | Tests of the above. |
 | `scripts/try-it.ps1` | Runs one reset end to end against a local run, with no phone. [docs/TRY-IT-LOCALLY.md](docs/TRY-IT-LOCALLY.md) has the same steps by hand. |
 | `scripts/assess.ps1` | Checks a submission JSON against the brief's field rules, then attacks the deployment it names: bad input, failure paths, and scripted test calls. See [docs/SETUP.md](docs/SETUP.md). |
-| `docs/submission.template.json` | The submission fields from the brief, to be completed and shared privately. |
+| `docs/submission.template.json` | The submission fields from the brief, to be completed. The completed file is `docs/submission/submission.json`. |
 
 This is an exercise artifact. It is not production-ready and makes no claim to be.
