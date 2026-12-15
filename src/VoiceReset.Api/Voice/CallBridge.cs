@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Azure.Core;
@@ -63,10 +64,11 @@ public sealed class CallBridgeFactory(
     IOptions<VoiceOptions> voice,
     IOptions<RecoveryOptions> recovery,
     TimeProvider time,
-    ILogger<CallBridge> log)
+    ILogger<CallBridge> log,
+    CallTranscript? transcript = null)
 {
     public CallBridge Create(string sessionId, string? callConnectionId, WebSocket callerSocket) =>
-        new(sessionId, callConnectionId, callerSocket, connector, tools, orchestrator, calls, voice.Value, recovery.Value, time, log);
+        new(sessionId, callConnectionId, callerSocket, connector, tools, orchestrator, calls, voice.Value, recovery.Value, time, log, transcript);
 }
 
 /// <summary>
@@ -75,7 +77,9 @@ public sealed class CallBridgeFactory(
 ///
 /// Contract:
 /// - Everything here is per call. Nothing is shared between two calls but the services injected.
-/// - Audio is passed through and never stored. No transcript is requested, kept or logged.
+/// - Audio is passed through and never stored. What was said is never logged.
+/// - Without a <see cref="CallTranscript"/> no transcription of the caller is asked for and nothing
+///   said is kept. With one, each side's words go to it and nowhere else, and it redacts them.
 /// - The bridge holds no authority: a tool call is handed to <see cref="ToolDispatcher"/> with the
 ///   session id of this connection, and what comes back is all the model is told.
 /// - However the bridge ends, the call is hung up and the recovery session is told the call ended.
@@ -91,7 +95,8 @@ public sealed partial class CallBridge(
     VoiceOptions voice,
     RecoveryOptions recovery,
     TimeProvider time,
-    ILogger log)
+    ILogger log,
+    CallTranscript? transcript = null)
 {
     private const int BytesPerSecond = 24000 * 2; // 24 kHz, 16-bit mono, both directions
     private const int MaxFrameBytes = 1024 * 1024;
@@ -113,6 +118,9 @@ public sealed partial class CallBridge(
     private readonly StringBuilder _keypad = new();
     private DateTimeOffset _lastKeyAt;
     private bool _keypadSubmitting;
+
+    // Sticky: once a reset link has been sent, the caller may have a new password in mind.
+    private bool _linkSent;
 
     private WebSocket? _voice;
     private RecoveryState _state = RecoveryState.CollectingIdentifier;
@@ -184,6 +192,7 @@ public sealed partial class CallBridge(
         {
             await stop.CancelAsync();
             await FinishAsync();
+            transcript?.Note(sessionId, $"The call ended ({_endedBy ?? "request aborted"}).");
             log.LogInformation(
                 "Session {SessionId}: bridge ended ({Reason}); caller audio messages {CallerAudio}, agent audio {AgentAudio:F1} s, goodbyes {Goodbyes}",
                 sessionId, _endedBy ?? "request aborted", Interlocked.Read(ref _callerAudioMessages), _agentAudioSeconds, _goodbyes);
@@ -386,6 +395,7 @@ public sealed partial class CallBridge(
                     ? await orchestrator.StartRecoveryAsync(sessionId, identifier, ct)
                     : await orchestrator.SubmitCodeAsync(sessionId, code, ct);
                 await AfterOutcomeAsync(outcome, ct);
+                transcript?.Note(sessionId, $"The caller keyed in the {(identifier is not null ? "account identifier" : "verification code")}: {outcome.Status}");
                 if (outcome.EndCall)
                 {
                     lock (_sync)
@@ -464,6 +474,30 @@ public sealed partial class CallBridge(
                         _lastCallerActivity = time.GetUtcNow();
                     }
 
+                    if (transcript is not null && Text(root, "item_id") is { Length: > 0 } spokenItem)
+                    {
+                        transcript.CallerSpoke(sessionId, spokenItem);
+                    }
+
+                    break;
+
+                case "conversation.item.input_audio_transcription.completed" when transcript is not null:
+                    if (Text(root, "transcript") is { Length: > 0 } heard)
+                    {
+                        bool linkSent;
+                        lock (_sync)
+                        {
+                            linkSent = _linkSent;
+                        }
+
+                        transcript.CallerSaid(sessionId, Text(root, "item_id"), heard, linkSent);
+                    }
+
+                    break;
+
+                case "conversation.item.input_audio_transcription.failed" when transcript is not null:
+                    // The service's reason can quote what it heard, so none of it is read.
+                    transcript.CallerNotMadeOut(sessionId, Text(root, "item_id"));
                     break;
 
                 case "response.created":
@@ -478,9 +512,10 @@ public sealed partial class CallBridge(
                     break;
 
                 case "response.audio_transcript.done":
-                    // Read for one word and dropped: what the agent said is never kept or logged.
+                    // Read for one word. Kept only in the transcript, where there is one, and never logged.
                     if (Text(root, "transcript") is { Length: > 0 } said)
                     {
+                        transcript?.AgentSaid(sessionId, said);
                         var times = SaysGoodbye().Count(said);
                         lock (_sync)
                         {
@@ -608,6 +643,7 @@ public sealed partial class CallBridge(
 
         // The name is the model's text until it is matched against the tool list.
         log.LogInformation("Session {SessionId}: tool {Tool} -> {Status}", sessionId, ToolDispatcher.SafeName(name), outcome.Status);
+        transcript?.Note(sessionId, $"{ToolDispatcher.SafeName(name)}: {outcome.Status}");
         await AfterOutcomeAsync(outcome, ct);
 
         // The model asked in a turn that began before the caller started being told this closing
@@ -676,6 +712,7 @@ public sealed partial class CallBridge(
         lock (_sync)
         {
             _state = state;
+            _linkSent |= state == RecoveryState.LinkSent;
 
             // Keys pressed before this outcome belong to the step it answered.
             _keypad.Clear();
@@ -861,6 +898,7 @@ public sealed partial class CallBridge(
         if (announce)
         {
             log.LogInformation("Session {SessionId}: reset status -> {Status}", sessionId, outcome.Status);
+            transcript?.Note(sessionId, $"The reset form reported: {outcome.Status}");
             await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(outcome.Guidance)), ct);
         }
     }
@@ -952,7 +990,25 @@ public sealed partial class CallBridge(
         }
     }
 
-    private string SessionUpdate() => JsonSerializer.Serialize(new
+    private string SessionUpdate()
+    {
+        var update = JsonSerializer.SerializeToNode(SessionSettings())!;
+        if (transcript is not null)
+        {
+            // Asked for only when there is somewhere redacted to keep it.
+            var asked = new JsonObject { ["model"] = voice.TranscriptionModel };
+            if (!string.IsNullOrWhiteSpace(voice.TranscriptionLanguage))
+            {
+                asked["language"] = voice.TranscriptionLanguage;
+            }
+
+            update["session"]!["input_audio_transcription"] = asked;
+        }
+
+        return update.ToJsonString();
+    }
+
+    private object SessionSettings() => new
     {
         type = "session.update",
         session = new
@@ -978,7 +1034,7 @@ public sealed partial class CallBridge(
             parallel_tool_calls = false,
             temperature = 0.6,
         },
-    });
+    };
 
     private static string GreetingResponse() => FixedSpeech(AgentPrompt.Greeting);
 

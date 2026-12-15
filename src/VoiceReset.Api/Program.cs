@@ -51,6 +51,12 @@ if (devRoutes)
 
 var voice = builder.Services.AddVoice(builder.Configuration);
 
+// A call's redacted transcript is read through the dev routes, so it is kept only where they are.
+if (devRoutes && voice.Transcript)
+{
+    builder.Services.AddSingleton<CallTranscript>();
+}
+
 builder.Services.AddRateLimiter(limiter =>
 {
     limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;

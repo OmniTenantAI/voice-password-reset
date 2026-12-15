@@ -19,12 +19,12 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
     public static ToolOutcome CodeSent(int codeLength) => new(
         "code_sent",
         $"Say: if that account can be recovered this way, a {codeLength}-digit verification code is on its way to the account's registered inbox. "
-        + "Ask the caller to open that inbox and read the code aloud, or enter it on the keypad. It lasts about two minutes. "
+        + "Ask the caller to open that inbox and read the code aloud, or enter it on the keypad. It lasts about two minutes. A rule for you, not something to tell the caller: do not say any digit of the code yourself. "
         + "Never say whether the account exists.");
 
     public static ToolOutcome NeedFullCode(int codeLength) => new(
         "need_full_code",
-        $"That was not a complete {codeLength}-digit code, so nothing was submitted and no attempt was used. Discard those digits, ask the caller to read all {codeLength} digits again from the first one, and submit only that new reading.");
+        $"That was not a complete {codeLength}-digit code, so nothing was submitted and no attempt was used. Discard those digits, ask the caller to read all {codeLength} digits again from the first one, and submit only that new reading. A rule for you, not something to tell the caller: do not say any digit of the code yourself.");
 
     public static readonly ToolOutcome Verified = new(
         "verified",
@@ -34,7 +34,7 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
         "wrong_code",
         "That code did not match. "
         + (attemptsRemaining == 1 ? "One more try is left. " : string.Empty)
-        + "Tell the caller it did not match and ask them to try again: check the newest message in the inbox, then read the code aloud or enter it on the keypad.");
+        + "Tell the caller it did not match and ask them to try again: check the newest message in the inbox, then read the code aloud or enter it on the keypad. A rule for you, not something to tell the caller: do not say any digit of the code yourself.");
 
     public static readonly ToolOutcome CodeExpired = new(
         "code_expired",

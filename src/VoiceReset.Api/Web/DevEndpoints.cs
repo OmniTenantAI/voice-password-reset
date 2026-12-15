@@ -122,5 +122,32 @@ public static class DevEndpoints
                     tools = trace.For(sessionId),
                 })
                 : Results.NotFound());
+
+        // What was said on recent calls, as CallTranscript kept it: redacted on the way in, in
+        // memory only. Absent where no transcript is kept.
+        dev.MapGet("/transcripts", (HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<CallTranscript>() is not { } transcript)
+            {
+                return Results.NotFound();
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(new { redaction = TranscriptView.Redaction, calls = transcript.Recent() });
+        });
+
+        dev.MapGet("/calls/{sessionId}/transcript", async (string sessionId, string? format, HttpContext context, ISessionStore store, CancellationToken ct) =>
+        {
+            if (context.RequestServices.GetService<CallTranscript>() is not { } transcript || await store.GetAsync(sessionId, ct) is null)
+            {
+                return Results.NotFound();
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            var lines = transcript.For(sessionId);
+            return format == "text"
+                ? Results.Text(TranscriptView.Text(sessionId, lines), "text/plain", System.Text.Encoding.UTF8)
+                : Results.Ok(new { sessionId, redaction = TranscriptView.Redaction, lines });
+        });
     }
 }

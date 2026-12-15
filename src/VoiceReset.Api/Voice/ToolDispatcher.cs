@@ -32,7 +32,7 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
                 required = new[] { "account_identifier", "caller_confirmed" },
             }),
         new("submit_verification_code",
-            "Submit the verification code the caller read out. Call it only when you have every digit from one complete reading; never combine it with digits from an earlier, partial reading.",
+            "Submit the verification code the caller read out. Call it only when you have every digit from one complete reading; never combine it with digits from an earlier, partial reading. Never say any digit of the code aloud, before or after you call it.",
             new
             {
                 type = "object",

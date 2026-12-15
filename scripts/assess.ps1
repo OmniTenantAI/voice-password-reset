@@ -30,7 +30,7 @@ Four parts, chosen with -Run:
            plan runs only with -Slow or when -Case names it.
 
 What it cannot do: dial the phone number. A real call needs a real phone. It also judges the
-agent by what the backend recorded, never by the words it spoke: no transcript is kept.
+agent by what the backend recorded, never by the words it spoke: it does not read the transcript.
 
 journey and calls change the stand-in world: they reset synthetic passwords, unlock CD5678 and
 leave tickets behind. Restart the deployment afterwards if it must be clean.

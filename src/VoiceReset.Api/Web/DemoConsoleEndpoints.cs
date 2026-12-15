@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using VoiceReset.Api.Services.Mock;
+using VoiceReset.Api.Voice;
 
 namespace VoiceReset.Api.Web;
 
@@ -16,6 +17,8 @@ namespace VoiceReset.Api.Web;
 ///   and each stand-in mailbox. The console and every /dev route keep the key.
 /// - The inbox's data routes only read, and answer 401 where the page would redirect.
 /// - No page here handles a password: the reset form opens in a tab of its own.
+/// - The transcript pages show only what <see cref="CallTranscript"/> kept, behind the key, and
+///   are absent where no transcript is kept.
 /// </summary>
 public static class DemoConsoleEndpoints
 {
@@ -40,6 +43,9 @@ public static class DemoConsoleEndpoints
                 : Results.Redirect(UnlockPath));
         locked.MapGet("", (HttpContext context) => Asset(context, "console.html", "text/html; charset=utf-8", PagePolicy));
         locked.MapGet("/console.js", (HttpContext context) => Asset(context, "console.js", "text/javascript; charset=utf-8", PagePolicy));
+        locked.MapGet("/transcripts", (HttpContext context) => TranscriptPage(context, transcript => TranscriptView.ListPage(transcript.Recent())));
+        locked.MapGet("/transcripts/{sessionId}", (string sessionId, HttpContext context) =>
+            TranscriptPage(context, transcript => TranscriptView.CallPage(sessionId, transcript.For(sessionId))));
 
         var inboxPages = app.MapGroup("/demo").AddEndpointFilter(async (context, next) =>
             InboxAllowed(context.HttpContext) ? await next(context) : Results.Redirect(UnlockPath));
@@ -105,6 +111,18 @@ public static class DemoConsoleEndpoints
     private static bool InboxAllowed(HttpContext context) =>
         context.RequestServices.GetRequiredService<IOptions<MockOptions>>().Value.OpenInbox
         || context.RequestServices.GetRequiredService<DevAccess>().Allows(context.Request);
+
+    /// <summary>A page of what CallTranscript holds: absent where no transcript is kept.</summary>
+    private static IResult TranscriptPage(HttpContext context, Func<CallTranscript, string> page)
+    {
+        if (context.RequestServices.GetService<CallTranscript>() is not { } transcript)
+        {
+            return Results.NotFound();
+        }
+
+        SetHeaders(context, PagePolicy);
+        return Results.Content(page(transcript), "text/html; charset=utf-8");
+    }
 
     private static IResult UnlockPage(HttpContext context, bool refused)
     {

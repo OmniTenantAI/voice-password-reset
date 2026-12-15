@@ -1,0 +1,170 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using VoiceReset.Api.Voice;
+
+namespace VoiceReset.Tests;
+
+/// <summary>
+/// Reading a call's transcript over HTTP on the real host as it runs when hosted: behind the dev
+/// key, redacted, never cached, and absent wherever the dev routes or the setting are.
+/// </summary>
+public sealed class TranscriptEndpointTests : IDisposable
+{
+    private const string Key = "test-dev-key-0123456789abcdef";
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"voicereset-transcript-{Guid.NewGuid():N}.db");
+    private readonly List<WebApplicationFactory<Program>> _hosts = [];
+
+    public void Dispose()
+    {
+        _hosts.ForEach(host => host.Dispose());
+        SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { _dbPath, _dbPath + "-wal", _dbPath + "-shm" })
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("/dev/transcripts", HttpStatusCode.Unauthorized)]
+    [InlineData("/dev/calls/00000000000000000000000000000000/transcript", HttpStatusCode.Unauthorized)]
+    [InlineData("/dev/calls/00000000000000000000000000000000/transcript?format=text", HttpStatusCode.Unauthorized)]
+    [InlineData("/demo/transcripts", HttpStatusCode.Redirect)]
+    [InlineData("/demo/transcripts/00000000000000000000000000000000", HttpStatusCode.Redirect)]
+    public async Task No_transcript_route_answers_without_the_key(string path, HttpStatusCode refusal)
+    {
+        var host = Host();
+        using var client = Client(host, withKey: false);
+        var wrong = new HttpRequestMessage(HttpMethod.Get, path);
+        wrong.Headers.Add("x-dev-key", Key + "x");
+
+        Assert.Equal(refusal, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(refusal, (await client.SendAsync(wrong)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_calls_transcript_is_read_redacted_as_json_and_as_text_and_is_not_cached()
+    {
+        var host = Host();
+        using var client = Client(host);
+        var sessionId = await NewCallAsync(client);
+        var transcript = host.Services.GetRequiredService<CallTranscript>();
+        transcript.AgentSaid(sessionId, "Please read the code.");
+        transcript.CallerSaid(sessionId, null, "it is 4 2 7 1 9 3", linkSent: false);
+        transcript.Note(sessionId, "submit_verification_code: verified");
+
+        var json = await client.GetAsync($"/dev/calls/{sessionId}/transcript");
+        var body = await json.Content.ReadFromJsonAsync<JsonElement>();
+        var text = await client.GetAsync($"/dev/calls/{sessionId}/transcript?format=text");
+        var plain = await text.Content.ReadAsStringAsync();
+
+        Assert.Equal("no-store", json.Headers.CacheControl?.ToString());
+        Assert.Equal("no-store", text.Headers.CacheControl?.ToString());
+        Assert.Equal(sessionId, body.GetProperty("sessionId").GetString());
+        Assert.Contains("redact", body.GetProperty("redaction").GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            ["agent|Please read the code.", "caller|it is [redacted]", "service|submit_verification_code: verified"],
+            body.GetProperty("lines").EnumerateArray().Select(line => line.GetProperty("speaker").GetString() + "|" + line.GetProperty("text").GetString()));
+        Assert.Equal("text/plain", text.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("Caller", plain);
+        Assert.Contains("it is [redacted]", plain);
+        Assert.DoesNotContain("4 2 7", plain);
+
+        var calls = await client.GetFromJsonAsync<JsonElement>("/dev/transcripts");
+        var listed = Assert.Single(calls.GetProperty("calls").EnumerateArray());
+        Assert.Equal(sessionId, listed.GetProperty("sessionId").GetString());
+        Assert.Equal(3, listed.GetProperty("lines").GetInt32());
+    }
+
+    [Fact]
+    public async Task The_page_lists_the_calls_and_shows_one_with_what_was_said_as_text_not_markup()
+    {
+        var host = Host();
+        using var client = Client(host);
+        var sessionId = await NewCallAsync(client);
+        host.Services.GetRequiredService<CallTranscript>().AgentSaid(sessionId, "Tom & Jerry said <b>hello</b>");
+
+        var list = await client.GetAsync("/demo/transcripts");
+        var page = await client.GetAsync($"/demo/transcripts/{sessionId}");
+        var html = await page.Content.ReadAsStringAsync();
+
+        Assert.Contains($"/demo/transcripts/{sessionId}", await list.Content.ReadAsStringAsync());
+        Assert.Contains("Tom &amp; Jerry said &lt;b&gt;hello&lt;/b&gt;", html);
+        Assert.DoesNotContain("<b>hello</b>", html);
+        Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("script-src 'self'", page.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal("no-store", page.Headers.CacheControl?.ToString());
+        Assert.Equal("no-store", list.Headers.CacheControl?.ToString());
+    }
+
+    [Fact]
+    public async Task A_call_that_does_not_exist_has_no_transcript()
+    {
+        using var client = Client(Host());
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/dev/calls/00000000000000000000000000000000/transcript")).StatusCode);
+    }
+
+    [Fact]
+    public async Task With_the_setting_off_nothing_is_kept_and_the_routes_are_absent()
+    {
+        var host = Host(transcript: false);
+        using var client = Client(host);
+        var sessionId = await NewCallAsync(client);
+
+        Assert.Null(host.Services.GetService<CallTranscript>());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/dev/transcripts")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/dev/calls/{sessionId}/transcript")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/demo/transcripts")).StatusCode);
+    }
+
+    [Fact]
+    public void Without_the_dev_routes_nothing_is_kept()
+    {
+        var host = Host(devRoutes: false);
+
+        Assert.Null(host.Services.GetService<CallTranscript>());
+    }
+
+    private static async Task<string> NewCallAsync(HttpClient client)
+    {
+        var call = await client.PostAsync("/dev/calls", null);
+        return (await call.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sessionId").GetString()!;
+    }
+
+    private static HttpClient Client(WebApplicationFactory<Program> host, bool withKey = true)
+    {
+        var client = host.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, BaseAddress = new Uri("https://localhost") });
+        if (withKey)
+        {
+            client.DefaultRequestHeaders.Add("x-dev-key", Key);
+        }
+
+        return client;
+    }
+
+    private WebApplicationFactory<Program> Host(bool transcript = true, bool devRoutes = true)
+    {
+        var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseEnvironment("Production");
+            host.UseSetting("Mocks:Enabled", "true");
+            host.UseSetting("Mocks:DevEndpoints", devRoutes ? "true" : "false");
+            host.UseSetting("Mocks:DevKey", Key);
+            host.UseSetting("Voice:Transcript", transcript ? "true" : "false");
+            host.UseSetting("Store:Path", _dbPath);
+        });
+        _hosts.Add(factory);
+        return factory;
+    }
+}

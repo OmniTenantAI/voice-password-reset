@@ -55,6 +55,18 @@ public sealed class VoiceOptions
     /// <summary>Longest a call may last. At the limit the agent says so and the call is ended.</summary>
     public int MaxCallSeconds { get; set; } = 1500;
 
+    /// <summary>
+    /// Keep a redacted transcript of each call, in memory, for the dev call view. It has an effect
+    /// only where the dev routes exist; elsewhere nothing is kept and no transcription is asked for.
+    /// </summary>
+    public bool Transcript { get; set; } = true;
+
+    /// <summary>What the speech service transcribes the caller with. Asked for only when a transcript is kept.</summary>
+    public string TranscriptionModel { get; set; } = "azure-speech";
+
+    /// <summary>The caller's locale for that model. Empty leaves the language to the service.</summary>
+    public string? TranscriptionLanguage { get; set; } = "en-US";
+
     /// <summary>Calls served at once by this instance. Further calls are declined rather than degrading the rest.</summary>
     public int MaxConcurrentCalls { get; set; } = 20;
 

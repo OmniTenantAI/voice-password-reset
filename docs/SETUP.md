@@ -56,6 +56,8 @@ without the key (`x-dev-key` header, or the cookie set by `/demo/unlock`). `/dem
 a caller on a real phone call reads their code and link from. It is behind the key too unless `Mocks:OpenInbox`
 is set, which lifts the key from that page, the account list and the mailboxes only
 (`/demo/inbox/accounts`, `/demo/inbox/{account}/messages`); the console and every `/dev` route keep it.
+`/demo/transcripts`, linked from the console, lists recent calls and shows each one's redacted transcript; it
+keeps the key as well. What it holds and what it cannot promise is under Boundaries, "Call transcript".
 The console's session view shows whether an account exists, which a caller is never told.
 Each stand-in message says which recovery for that account it came from and whether it still works (`call`,
 `live`), and each stand-in ticket when it was recorded, so the inbox page can set a finished call's messages
@@ -297,6 +299,8 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__SilencePromptSeconds`, `Voice__MaxSilencePrompts`, `Voice__ResetPollSeconds`, `Voice__MaxConcurrentCalls` | Conversation pacing and the per-instance call cap (default 20; measured under Boundaries, "Calls at once"). |
 | `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the keypad pause (default 5): it ends a keyed identifier, and discards a partly keyed code. |
 | `Voice__ClosingAnswerSeconds` | How long a closed call may stay quiet with no goodbye (default 8) before the agent is told once to say it. Quiet for as long again, the call is ended. Whenever a call is due to end and nobody has said goodbye, the service says a fixed one itself first, and gives it the same number of seconds to play. |
+| `Voice__Transcript` | Keep a redacted transcript of each call in memory (default `true`). It has an effect only where the dev routes exist; `false` keeps nothing and asks the speech service for no transcription of the caller. |
+| `Voice__TranscriptionModel`, `Voice__TranscriptionLanguage` | What the caller is transcribed with when a transcript is kept (default `azure-speech`, `en-US`). |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
 | `Recovery__MinStartResponse`, `Recovery__MinVerifyResponse` | Response-time floors that keep known and unknown accounts alike. |
@@ -422,8 +426,32 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   more CPU or more instances. Memory peaked at 207 MB. The CPU figures are Azure's one-minute averages. The
   dev socket does not count against the cap, so a call declined at the cap has not been observed.
 - **What is stored.** The session row holds the spoken account identifier, the issuer's recovery handle,
-  state and timestamps. No code, token, password, caller number, audio or transcript is stored or logged.
-  Log lines carry the session id and status words only.
+  state and timestamps. No code, token, password, caller number or audio is stored, and nothing that was said
+  is logged. Log lines carry the session id and status words only.
+- **The code is never spoken back.** The agent is told, in its standing rules, in the code tool's description
+  and in every result that concerns a code, never to say the code or any digit of it: not to confirm it, and
+  not if asked. It says "Thank you, checking that now" and submits; the backend does the checking. This is an
+  instruction to a model, not a control: a model that ignored it would be speaking a code the caller had just
+  said on the same line. The transcript below is how to see whether it held on a given call.
+- **Call transcript.** Where the dev routes exist, and unless `Voice__Transcript=false`, each call's words are
+  kept in memory, redacted on the way in, and read behind the dev key at `/demo/transcripts` (pages) or
+  `/dev/transcripts` and `/dev/calls/{sessionId}/transcript` (JSON, or `?format=text`). Without the dev routes
+  nothing is kept and the speech service is not asked to transcribe the caller. What it keeps and loses:
+  - Every figure is removed, written as a digit or as a run of number words, with anything spelled out a
+    character at a time, "C as in Charlie" spellings, email addresses, links and long unbroken strings. That
+    covers a verification code, an account identifier and a ticket reference.
+  - A caller's line is not kept at all if it mentions a password, asks for one to be set to something, or is
+    the line the agent answered by warning against saying a password.
+  - From the moment a reset link is sent, nothing the caller says is written down: that is when a caller has
+    a new password in mind.
+  - It also notes each tool call's name and status and each keypad entry, never the keys.
+  - It is never logged or written to disk, is bounded (50 calls, 400 lines a call), and a restart clears it.
+  - It is pattern matching on what the speech service heard, not a guarantee. A password said in ordinary
+    words, with no warning from the agent, would be kept as ordinary words. A password typed in the browser
+    never reaches it: the form shares no path with the call.
+  - Keeping a transcript means the caller's audio is also transcribed by the speech service
+    (`Voice__TranscriptionModel`, default `azure-speech`), inside the same Voice Live session that already
+    hears it.
 
 ## Known limitations
 
@@ -452,8 +480,10 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 5. **If the model connection fails mid-call the call is hung up without an explanation**, because there is
    no second speech path. The session is closed and ticketed as abandoned.
 6. **A spoken password still reaches the speech service.** The agent never asks for one and is told to
-   interrupt and not repeat it, no transcript is requested and nothing is recorded, but the audio has already
-   been sent to Voice Live. This is not redaction.
+   interrupt and not repeat it, and no audio is recorded, but the audio has already been sent to Voice Live.
+   Where a transcript is kept (see Boundaries, "Call transcript"), that line is dropped when it names a password
+   or when the agent warns about one; a password said in ordinary words that the agent does not react to would
+   be kept as ordinary words until the next restart. That is pattern matching, not redaction to rely on.
 7. **The link token is in the URL** in the stand-in's link format. The page is `no-store` and `no-referrer`,
    the host's request log line is disabled in code, and the token is removed from the address bar on load, but
    an ingress or platform access log in front of the app may still record the query string. A token in the URL
@@ -581,3 +611,5 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-14 | `dotnet test` after the change: a rejected read-back is answered by asking for each letter with a word or for the keypad, not by another guess, and `start_recovery` makes the model state whether the caller confirmed the read-back; if it says no, nothing starts | 459 passed, 0 failed. The three new tests were seen to fail first. Then spoken calls by a synthesized caller on the workstation against the voice service with a temporary trace (never committed): a rejected read-back drew the request for letters with words in four of four runs. An identifier spelled with words from the start was read back in one of the last two runs and in none of three before the confirmation flag; the right account was started each time. A synthesized voice does not reproduce the mishearing, so the effect on a phone line is unproven |
 | 2026-12-14 | Hosted demo redeployed from `c3a5577`; three spoken cases and a rejected read-back by a synthesized caller, then five real phone calls | The synthesized calls passed. Real calls: the whole journey by voice and again by keypad, each `Resolved`, `goodbyes 1`. Two wrong codes keyed in: `Escalated`, `goodbyes 1`, the goodbye this time said by the model. The locked account by voice: `Resolved` and unlocked, `goodbyes 1`; the code went out 70 s after the answer, against 116 s on `bb8fef2`, but the log keeps no words, so how the identifier was settled is not known. On that call the model called `submit_verification_code` before any recovery existed; the backend answered `not_available` and changed nothing. One call was hung up 25 s in, before a code was sent: no recovery and no ticket, as for a hang-up in the greeting |
 | 2026-12-14 | `docs/RUN-IT-YOURSELF.md` levels 1 and 2, from a fresh clone of `8ee5a3f` on a second folder of the author's machine: `dotnet test`, a Development run, `scripts/try-it.ps1 -Auto`, `assess.ps1 -Run probe,journey`; then `docker build`, `docker run` with a volume and a dev key, `assess.ps1 -Run journey`, and a container restart | 459 tests passed. The journey ended `Resolved` from the receipt. Against the local run 48 checks passed and 1 was skipped (the dev routes are open in Development). The image reported the clone's commit; `/dev` answered 401 without the key; 32 journey checks passed; a session started before the restart was still known after it. Level 3's commands were not rerun. Found on the way: `assess.ps1` needs a submission file a clone does not have, so it now says so, and the guide passes the template. |
+| 2026-12-15 | `dotnet test` after two changes: the agent is told never to say the verification code or any digit of it, and a redacted transcript of each call is kept in memory behind the dev key | 520 passed, 0 failed. The 61 new tests were seen to fail first: 1 on the agent's wording, 44 on redaction and the store, 6 on the bridge, 10 on the routes and pages over HTTP. |
+| 2026-12-15 | Local run of that build against the demo's voice service; `scripts/assess.ps1 -Run calls -Call happy,half-code,two-wrong,password` by a synthesized caller over the dev audio socket, then each call's transcript read at `/dev/calls/{id}/transcript` | All checks passed. Voice Live accepted `input_audio_transcription` with `azure-speech` and `en-US`; caller lines arrived and took their place before the agent's answer. On no call did the agent say a digit of the code: after a full code it went straight to the result, after half a code it asked for the whole code again. No kept line held a figure; the identifier, code and ticket reference each read `[redacted]`. Two things were found and fixed on the way: the agent at first announced its own rule ("I won't say any digit of the code myself"), so the rule is now marked as not to be spoken; and a caller line "change it to winter…" kept its word, so a line that dictates a value, and the line the agent warns about, are now dropped. The rerun showed both caller lines as `[not kept]`. Nothing said appeared in the service log. Not yet run on the hosted demo or on a real phone call. |

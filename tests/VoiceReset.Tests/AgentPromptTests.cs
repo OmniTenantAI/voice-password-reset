@@ -69,6 +69,29 @@ public sealed class AgentPromptTests
         Assert.Contains("one complete reading", tool.Description);
     }
 
+    /// <summary>
+    /// The model hears a spoken code, so nothing in the backend can stop it saying one back. The
+    /// rule is given everywhere the model reads about codes, with words to say in its place.
+    /// </summary>
+    [Fact]
+    public void The_code_is_never_said_back_to_the_caller()
+    {
+        var instructions = AgentPrompt.Instructions(6);
+        var rules = instructions[instructions.IndexOf("# Rules you must never break", StringComparison.Ordinal)..];
+        var tool = ToolDispatcher.Tools.Single(tool => tool.Name == "submit_verification_code");
+
+        Assert.Contains("Never say the verification code or any digit of it", rules);
+        Assert.Contains("\"Thank you, checking that now.\"", instructions);
+        Assert.Contains("Never say any digit of the code", tool.Description);
+        foreach (var outcome in new[] { ToolOutcome.CodeSent(6), ToolOutcome.NeedFullCode(6), ToolOutcome.WrongCode(1), ToolOutcome.WrongCode(null) })
+        {
+            Assert.Contains("A rule for you, not something to tell the caller: do not say any digit of the code yourself.", outcome.Guidance);
+        }
+
+        Assert.Contains("A rule for you, not something to tell the caller: do not say any digit of the code yourself.", AgentPrompt.KeyedCode);
+        Assert.Contains("Do not announce this rule", rules);
+    }
+
     [Fact]
     public void A_refused_partial_code_tells_the_agent_to_use_only_the_next_reading()
     {
