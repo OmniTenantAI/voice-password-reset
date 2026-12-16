@@ -26,7 +26,7 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
                 type = "object",
                 properties = new
                 {
-                    account_identifier = new { type = "string", description = "The identifier exactly as the caller said it, character by character, from their latest complete saying of it." },
+                    account_identifier = new { type = "string", description = "Only the identifier's own letters and digits, in order, from the caller's latest complete saying of it. When a caller gives a letter with a word, send the letter and leave the word out: 'C as in Charlie' is C." },
                 },
                 required = new[] { "account_identifier" },
             }),

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using VoiceReset.Api.Recovery;
 using VoiceReset.Api.Voice;
 
@@ -104,4 +105,18 @@ public sealed class AgentPromptTests
         Assert.Equal("need_full_code", outcome.Status);
         Assert.Contains("only that new reading", outcome.Guidance);
     }
+
+    [Fact]
+    public void A_letter_given_with_a_word_is_sent_as_the_letter_alone()
+    {
+        var start = ToolDispatcher.Tools.Single(tool => tool.Name == "start_recovery");
+
+        Assert.Contains("leave the word out", JsonSerializer.Serialize(start.Parameters));
+        Assert.Contains("send only that letter, never the word", AgentPrompt.Instructions(6));
+        Assert.Contains("leave out any word", ToolOutcome.NeedIdentifier.Guidance);
+    }
+
+    [Fact]
+    public void The_caller_is_asked_to_say_so_when_no_code_arrives() =>
+        Assert.Contains("tell you if no code arrives", ToolOutcome.CodeSent(6).Guidance);
 }

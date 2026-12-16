@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VoiceReset.Api.Recovery;
 
@@ -6,7 +7,7 @@ namespace VoiceReset.Api.Recovery;
 /// Turns what the model heard into a value the backend will act on. The backend, not the
 /// model, decides whether a spoken code is complete.
 /// </summary>
-public static class SpokenInput
+public static partial class SpokenInput
 {
     private static readonly Dictionary<string, char> NumberWords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -66,7 +67,10 @@ public static class SpokenInput
 
     /// <summary>
     /// An account identifier as one upper-case token, or null when nothing usable was said.
-    /// Spoken spacing and number words are folded ("a b one two" becomes "AB12").
+    /// Spoken spacing and number words are folded ("a b one two" becomes "AB12"), and a letter said
+    /// with a word is that letter ("A as in apple"). A spelling that cannot be read for certain is
+    /// null, so the caller is asked again: as an account it would fail silently, because an unknown
+    /// account gets the same answer as a real one.
     /// </summary>
     public static string? NormalizeIdentifier(string? spoken)
     {
@@ -75,10 +79,36 @@ public static class SpokenInput
             return null;
         }
 
-        var result = new StringBuilder();
-        foreach (var token in spoken.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        var agrees = true;
+        var spelled = LetterWithWord().Replace(spoken, match =>
         {
-            var trimmed = token.Trim(',', ';', ':', '!', '?', '"', '\'');
+            var letter = match.Groups["letter"].Value;
+            agrees &= match.Groups["word"].Value.StartsWith(letter, StringComparison.OrdinalIgnoreCase);
+            return $" {letter} ";
+        });
+        if (!agrees || AsIn().IsMatch(spelled))
+        {
+            return null;
+        }
+
+        var tokens = spelled.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(token => token.Trim(',', ';', ':', '!', '?', '"', '\'').TrimEnd('.'))
+            .Where(token => token.Length > 0)
+            .ToArray();
+
+        // "alpha bravo one two" is spelling; "mike" on its own, or beside another name, may be the identifier.
+        var readOut = tokens.Length > 1 && tokens.All(token =>
+            token.Length == 1 || token.All(char.IsAsciiDigit) || NumberWords.ContainsKey(token) || SpokenAlphabet.Words.Contains(token));
+
+        var result = new StringBuilder();
+        foreach (var trimmed in tokens)
+        {
+            if (readOut && SpokenAlphabet.Words.Contains(trimmed))
+            {
+                result.Append(char.ToUpperInvariant(trimmed[0]));
+                continue;
+            }
+
             if (trimmed.Length > 1 && NumberWords.TryGetValue(trimmed, out var digit))
             {
                 result.Append(digit);
@@ -94,8 +124,20 @@ public static class SpokenInput
             }
         }
 
-        return result.Length is >= 3 and <= 64 ? result.ToString() : null;
+        var identifier = result.ToString();
+        return identifier.Length is >= 3 and <= 64 && JoinedSpelling().Count(identifier) < 2 ? identifier : null;
     }
+
+    /// <summary>"A as in apple", "A for apple", "A is for apple", "A like apple".</summary>
+    [GeneratedRegex(@"(?<![\p{L}\p{Nd}@._-])(?<letter>[A-Za-z])[\s,-]+(?:as[\s-]+(?:in|an)|is[\s-]+for|for|like)[\s-]+(?<word>[A-Za-z]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LetterWithWord();
+
+    [GeneratedRegex(@"\bas[\s-]+in\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex AsIn();
+
+    /// <summary>"AASINAPPLEBASINBOY": run together, nothing says where a word ends and the next letter begins.</summary>
+    [GeneratedRegex(@"([A-Z])ASIN\1")]
+    private static partial Regex JoinedSpelling();
 
     /// <summary>
     /// The digits a caller presses to key an identifier in: a digit is itself and a letter is

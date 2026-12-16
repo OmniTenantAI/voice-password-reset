@@ -28,6 +28,35 @@ public sealed class SpokenInputTests
         Assert.Equal(expected, SpokenInput.NormalizeIdentifier(heard));
 
     [Theory]
+    [InlineData("A as in apple B as in boy 1234", "AB1234")]
+    [InlineData("A as in Apple, B as in Boy, one, two, three, four.", "AB1234")]
+    [InlineData("a as in alpha b as in bravo 1 2 3 4", "AB1234")]
+    [InlineData("A for Apple, B for Boy, 1, 2, 3, 4", "AB1234")]
+    [InlineData("A is for apple B like boy 1 2 3 4", "AB1234")]
+    [InlineData("A-as-in-Apple B-as-in-Boy 1234", "AB1234")]
+    [InlineData("C as in Charlie D 5 6 7 8", "CD5678")]
+    [InlineData("alpha bravo one two three four", "AB1234")]
+    [InlineData("A B 1234.", "AB1234")]
+    public void A_letter_said_with_a_word_is_that_letter(string heard, string expected) =>
+        Assert.Equal(expected, SpokenInput.NormalizeIdentifier(heard));
+
+    [Theory]
+    [InlineData("mike", "MIKE")]
+    [InlineData("mike.golf@contoso.test", "MIKE.GOLF@CONTOSO.TEST")]
+    [InlineData("basin12", "BASIN12")]
+    [InlineData("jasins", "JASINS")]
+    public void A_word_that_is_the_identifier_is_left_alone(string heard, string expected) =>
+        Assert.Equal(expected, SpokenInput.NormalizeIdentifier(heard));
+
+    [Theory]
+    [InlineData("AASINAPPLEBASINBOY1234")]
+    [InlineData("AasinAppleBasinBoy1234")]
+    [InlineData("P as in boy 1 2 3 4")]
+    [InlineData("A as in 1 2 3 4")]
+    public void A_spelling_that_cannot_be_read_for_certain_is_asked_for_again(string heard) =>
+        Assert.Null(SpokenInput.NormalizeIdentifier(heard));
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("a")]
