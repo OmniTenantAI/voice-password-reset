@@ -478,7 +478,7 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
    brief. When the contract arrives, routes and names are configuration and the rest is that one file; if the
    contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
    that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.
-2. **The telephony path has met Azure on thirty-three calls.** Eighteen ran the whole successful journey, three
+2. **The telephony path has met Azure on thirty-four calls.** Nineteen ran the whole successful journey, three
    of them by keypad only, and two on the account that starts locked, which the reset unlocked. Four ended
    in an escalation. On one the agent started a recovery for an identifier it had misheard, the caller got
    no code, as for any unknown account, and asked for a person. On three, two wrong codes were keyed in and
@@ -658,3 +658,4 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-16 | `dotnet test` after the change: while no voice connection has opened another is started beside it every two seconds, five at most, and the first to open is used | 614 passed, 0 failed. The three cases that changed were seen to fail first. Against the real service, 80 starts each way at more than its published connection rate: 68 connected, against 38 with two tries of five seconds. |
 | 2026-12-16 | Hosted demo redeployed from `074cb27`; 40 short calls, one every five seconds, hanging up at the first sound | All 40 were greeted, 39 within three seconds and one after nine. Thirty such calls on `0b79be7` had left 3 silent. |
 | 2026-12-16 | `scripts/assess.ps1 -Run json,plan` against the hosted demo on `074cb27` | 133 checks passed, 0 failed, 1 skipped: 31 on the file and the deployment, then 102 of the plan's 103 cases, 17 of them spoken calls by a synthesized caller with no telephone. The skipped one is the slow case, a link left to expire, which runs only on request. No real phone call has been made on this build. |
+| 2026-12-16 | One real phone call to the hosted demo on `074cb27`, after a restart | The voice connection opened on the first try, about 2.5 seconds after the call was answered. The identifier was accepted the first time, the code was keyed in and announced, the link was sent, and the reset was confirmed from the receipt and announced. The ticket is `Resolved`. The agent said one goodbye and the caller hung up. The transcript holds no identifier, code or ticket number. |
