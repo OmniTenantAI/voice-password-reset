@@ -118,7 +118,7 @@ Azure Communication Services (ACS) Call Automation, bridges the audio to Azure V
 minimal browser form where the new password is typed.</p>
 <p><strong>This is an exercise artifact, not a production-ready system.</strong> Read <a href="#what-has-and-has-not-been-run">What has and has not been run</a>
 before relying on any part of it.</p>
-<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>b169464d890ce789be52d33436b3c74aeeca5dfe</code>, set out for reading. The file in the repository is the one of record.</p>
+<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>a2bcbe0c80444f683dfef59785a8fccb97dc5f86</code>, set out for reading. The file in the repository is the one of record.</p>
 </header>
 <main>
 <section>
@@ -184,7 +184,7 @@ including a restart, can be run with no telephony. There are three ways in, all 
 backend's state side by side. Each button proposes one tool call. It has no password field; the reset
 form opens in a tab of its own.</li>
 <li><strong>The script,</strong> <code>scripts/try-it.ps1</code>.</li>
-<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/b169464d890ce789be52d33436b3c74aeeca5dfe/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
+<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/a2bcbe0c80444f683dfef59785a8fccb97dc5f86/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
 </ul>
 <p>The console and the <code>/dev</code> routes are mapped together (<code>Mocks:DevEndpoints</code>). In Development they are open.
 Anywhere else the service refuses to start unless <code>Mocks:DevKey</code> is set, and then every <code>/dev</code> route answers 401
@@ -877,7 +877,7 @@ interfaces in <code>Services/Contracts.cs</code> and the wire format in <code>Se
 brief. When the contract arrives, routes and names are configuration and the rest is that one file; if the
 contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
 that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.</li>
-<li><strong>The telephony path has met Azure on thirty-three calls.</strong> Eighteen ran the whole successful journey, three
+<li><strong>The telephony path has met Azure on thirty-four calls.</strong> Nineteen ran the whole successful journey, three
 of them by keypad only, and two on the account that starts locked, which the reset unlocked. Four ended
 in an escalation. On one the agent started a recovery for an identifier it had misheard, the caller got
 no code, as for any unknown account, and asked for a person. On three, two wrong codes were keyed in and
@@ -1435,11 +1435,16 @@ belongs to the interviewer and is not deleted.</li>
 <td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>074cb27</code></td>
 <td>133 checks passed, 0 failed, 1 skipped: 31 on the file and the deployment, then 102 of the plan's 103 cases, 17 of them spoken calls by a synthesized caller with no telephone. The skipped one is the slow case, a link left to expire, which runs only on request. No real phone call has been made on this build.</td>
 </tr>
+<tr>
+<td>2026-12-16</td>
+<td>One real phone call to the hosted demo on <code>074cb27</code>, after a restart</td>
+<td>The voice connection opened on the first try, about 2.5 seconds after the call was answered. The identifier was accepted the first time, the code was keyed in and announced, the link was sent, and the reset was confirmed from the receipt and announced. The ticket is <code>Resolved</code>. The agent said one goodbye and the caller hung up. The transcript holds no identifier, code or ticket number.</td>
+</tr>
 </tbody>
 </table></div>
 </section>
 </main>
-<footer>Voice-assisted password reset exercise · setup notes at commit b169464 · built 2026-12-16</footer>
+<footer>Voice-assisted password reset exercise · setup notes at commit a2bcbe0 · built 2026-12-16</footer>
 </div>
 </body>
 </html>
