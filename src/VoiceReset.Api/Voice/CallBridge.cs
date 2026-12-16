@@ -85,8 +85,8 @@ public sealed class CallBridgeFactory(
 ///   cancelled and what is left of it dropped (<see cref="SpokenValueGuard"/>).
 /// - The bridge holds no authority: a tool call is handed to <see cref="ToolDispatcher"/> with the
 ///   session id of this connection, and what comes back is all the model is told.
-/// - A new call's connection to the voice service is tried twice, each try for at most
-///   <see cref="VoiceOptions.ConnectSeconds"/>: the caller hears nothing until it opens.
+/// - A new call does not depend on one connection to the voice service: while none has opened another
+///   is started every <see cref="VoiceOptions.ConnectSeconds"/>, up to a limit, and the first is used.
 /// - However the bridge ends, the call is hung up and the recovery session is told the call ended.
 /// </summary>
 public sealed partial class CallBridge(
@@ -111,6 +111,7 @@ public sealed partial class CallBridge(
     private const int MaxKeyedIdentifier = 64;
     // After this many answers cut off on one call the model is not asked again: the silence prompts carry on.
     private const int MaxStops = 3;
+    private const int MaxConnectTries = 5;
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
@@ -215,33 +216,54 @@ public sealed partial class CallBridge(
         }
     }
 
+    /// <summary>
+    /// The first connection to open, of up to <see cref="MaxConnectTries"/> started one after another
+    /// while none has. An earlier one is left to finish: a slow connection is as good as a new one.
+    /// </summary>
     private async Task<WebSocket> ConnectVoiceAsync(CancellationToken ct)
     {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tries = new List<Task<WebSocket>>();
+        var failure = nameof(TimeoutException);
         try
         {
-            return await TryConnectAsync(ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            log.LogWarning("Session {SessionId}: voice connection failed ({Error}); trying once more", sessionId, ex.GetType().Name);
-            return await TryConnectAsync(ct);
-        }
-    }
+            for (var n = 1; n <= MaxConnectTries; n++)
+            {
+                if (n > 1)
+                {
+                    log.LogWarning("Session {SessionId}: no voice connection yet ({Error}); starting try {Try}", sessionId, failure, n);
+                }
 
-    private async Task<WebSocket> TryConnectAsync(CancellationToken ct)
-    {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(voice.ConnectSeconds));
-        try
-        {
-            return await connector.ConnectAsync(limit.Token);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
+                tries.Add(connector.ConnectAsync(stop.Token));
+                var wait = Task.Delay(TimeSpan.FromSeconds(voice.ConnectSeconds), stop.Token);
+                while (await Task.WhenAny([.. tries, wait]) is Task<WebSocket> done)
+                {
+                    tries.Remove(done);
+                    if (done.IsCompletedSuccessfully)
+                    {
+                        return await done;
+                    }
+
+                    failure = done.Exception?.InnerException?.GetType().Name ?? failure;
+                }
+
+                ct.ThrowIfCancellationRequested();
+            }
+
             throw new TimeoutException();
         }
+        finally
+        {
+            await stop.CancelAsync();
+            foreach (var late in tries)
+            {
+                // One that opened too late is closed; one that failed has nothing left to say.
+                _ = late.ContinueWith(
+                    t => { if (t.IsCompletedSuccessfully) { t.Result.Dispose(); } else { _ = t.Exception; } },
+                    CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
     }
-
     private void EndedBy(string reason) => Interlocked.CompareExchange(ref _endedBy, reason, null);
 
     private async Task FinishAsync()

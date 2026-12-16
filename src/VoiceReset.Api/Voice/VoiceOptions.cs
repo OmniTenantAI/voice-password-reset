@@ -53,10 +53,10 @@ public sealed class VoiceOptions
     public int ClosingAnswerSeconds { get; set; } = 8;
 
     /// <summary>
-    /// Longest one try at connecting a new call to the voice service may take. The caller hears
-    /// nothing until it opens; a failed or overdue try is made once more, then the call is ended.
+    /// How long a new call waits for its connection to the voice service before starting another
+    /// beside it. The caller hears nothing until one opens; after five tries the call is ended.
     /// </summary>
-    public int ConnectSeconds { get; set; } = 5;
+    public int ConnectSeconds { get; set; } = 2;
 
     /// <summary>Longest a call may last. At the limit the agent says so and the call is ended.</summary>
     public int MaxCallSeconds { get; set; } = 1500;

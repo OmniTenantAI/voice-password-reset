@@ -85,7 +85,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
                 .GetProperty("content")[0].GetProperty("text").GetString());
     }
 
-    /// <summary>Seen live: one connection to the voice service hung for some 20 seconds and failed, and the caller heard silence, then a hang-up.</summary>
+    /// <summary>Seen live: the voice service left one connection in four hanging for 21 seconds and then refused it, and the caller heard silence, then a hang-up.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -110,7 +110,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_voice_service_that_stays_down_is_tried_twice_then_the_call_is_hung_up(bool hangs)
+    public async Task A_voice_service_that_stays_down_is_tried_five_times_then_the_call_is_hung_up(bool hangs)
     {
         var (_, unused) = SocketPair.Create();
         var connector = new FlakyConnector(failures: int.MaxValue, unused, hangs);
@@ -118,8 +118,23 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
         await bridge.WaitAsync(Patience);
 
-        Assert.Equal(2, connector.Attempts);
+        Assert.Equal(5, connector.Attempts);
         Assert.Contains("conn-" + sessionId, _h.Calls.HungUp);
+    }
+
+    [Fact]
+    public async Task A_slow_voice_connection_is_still_used_when_it_opens_before_the_ones_started_after_it()
+    {
+        var (model, bridgeModelEnd) = SocketPair.Create();
+        var connector = new SlowThenHungConnector(TimeSpan.FromSeconds(2.5), bridgeModelEnd);
+        var (_, _, bridge) = await StartAsync(connector);
+
+        (await NextFromBridgeAsync(model, "response.create")).Dispose();
+
+        Assert.Equal(3, connector.Attempts);
+        await UntilAsync(() => Task.FromResult(connector.GivenUp == 2));
+        model.Abort();
+        await bridge.WaitAsync(Patience);
     }
 
     private async Task<(string SessionId, WebSocket Caller, Task Bridge)> StartAsync(IVoiceConnector connector)
@@ -808,6 +823,37 @@ public sealed class CallBridgeTests : IAsyncLifetime
     internal sealed class FixedConnector(WebSocket socket) : IVoiceConnector
     {
         public Task<WebSocket> ConnectAsync(CancellationToken ct) => Task.FromResult(socket);
+    }
+
+    /// <summary>The first connection opens after a while; any later one hangs until it is given up.</summary>
+    private sealed class SlowThenHungConnector(TimeSpan slow, WebSocket socket) : IVoiceConnector
+    {
+        private int _givenUp;
+
+        public int Attempts { get; private set; }
+
+        public int GivenUp => Volatile.Read(ref _givenUp);
+
+        public async Task<WebSocket> ConnectAsync(CancellationToken ct)
+        {
+            if (++Attempts == 1)
+            {
+                await Task.Delay(slow, ct);
+                return socket;
+            }
+
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                Interlocked.Increment(ref _givenUp);
+                throw;
+            }
+
+            throw new InvalidOperationException();
+        }
     }
 
     private sealed class FlakyConnector(int failures, WebSocket socket, bool hangs) : IVoiceConnector
