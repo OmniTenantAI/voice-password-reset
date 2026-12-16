@@ -118,7 +118,7 @@ Azure Communication Services (ACS) Call Automation, bridges the audio to Azure V
 minimal browser form where the new password is typed.</p>
 <p><strong>This is an exercise artifact, not a production-ready system.</strong> Read <a href="#what-has-and-has-not-been-run">What has and has not been run</a>
 before relying on any part of it.</p>
-<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>cd327a97c7f9caa4c23a57cea2e44694a2b4500e</code>, set out for reading. The file in the repository is the one of record.</p>
+<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>8536bedc13731e33f3025f4cc333f49dedf135c5</code>, set out for reading. The file in the repository is the one of record.</p>
 </header>
 <main>
 <section>
@@ -184,7 +184,7 @@ including a restart, can be run with no telephony. There are three ways in, all 
 backend's state side by side. Each button proposes one tool call. It has no password field; the reset
 form opens in a tab of its own.</li>
 <li><strong>The script,</strong> <code>scripts/try-it.ps1</code>.</li>
-<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/cd327a97c7f9caa4c23a57cea2e44694a2b4500e/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
+<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/8536bedc13731e33f3025f4cc333f49dedf135c5/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
 </ul>
 <p>The console and the <code>/dev</code> routes are mapped together (<code>Mocks:DevEndpoints</code>). In Development they are open.
 Anywhere else the service refuses to start unless <code>Mocks:DevKey</code> is set, and then every <code>/dev</code> route answers 401
@@ -276,7 +276,7 @@ parts, chosen with <code>-Run</code>:</p>
 </tr>
 <tr>
 <td><code>plan</code></td>
-<td>An attack plan read from JSON (<code>scripts/attack-plan.json</code>, or <code>-Plan &lt;file&gt;</code>): 100 cases, one result row each, and one slow case that runs on request. Not part of <code>all</code>.</td>
+<td>An attack plan read from JSON (<code>scripts/attack-plan.json</code>, or <code>-Plan &lt;file&gt;</code>): 102 cases, one result row each, and one slow case that runs on request. Not part of <code>all</code>.</td>
 <td>As below</td>
 </tr>
 </tbody>
@@ -819,8 +819,8 @@ is logged. Log lines carry the session id and status words only.</p>
 </li>
 <li><p><strong>The identifier and the code are never spoken back.</strong> The agent is told never to say the account identifier
 or the verification code, or any character of either: not to confirm it, and not if asked. It says &quot;Thank you,
-checking that now&quot; and submits. If it is unsure of what it heard it asks for the value again, each letter with
-a word, or for the keypad. The service also enforces it: the model's words arrive ahead of their audio, so
+checking that now&quot; and submits its best hearing of an identifier the first time, so a caller is not asked for
+a word with each letter unless no code arrives. An unclear code is asked for again, or for the keypad. The service also enforces it: the model's words arrive ahead of their audio, so
 <code>CallBridge</code> reads them and, when an answer starts to spell out three or more letters or digits, cancels the
 answer, drops its audio and asks the model to go on without the value. Once a request is closed the agent reads
 out a ticket reference, so from then on only a value given on that call is refused. An identifier that is an
@@ -866,14 +866,15 @@ interfaces in <code>Services/Contracts.cs</code> and the wire format in <code>Se
 brief. When the contract arrives, routes and names are configuration and the rest is that one file; if the
 contract's results do not fit the interfaces, those move too. Until then the hosted demo runs on stand-ins
 that live in its own process, so calls made against the interviewer's mock accounts and inbox cannot complete.</li>
-<li><strong>The telephony path has met Azure on twenty-one calls.</strong> Thirteen ran the whole successful journey, three
+<li><strong>The telephony path has met Azure on thirty-three calls.</strong> Eighteen ran the whole successful journey, three
 of them by keypad only, and two on the account that starts locked, which the reset unlocked. Four ended
 in an escalation. On one the agent started a recovery for an identifier it had misheard, the caller got
 no code, as for any unknown account, and asked for a person. On three, two wrong codes were keyed in and
-the call closed with an escalation ticket. One was hung up once the code had been sent and left an
-<code>Abandoned</code> ticket. Three were hung up before a recovery had started, two of them in the greeting, and
-left no ticket. A spoken identifier can take several tries on a phone line:
-on one call a C was heard as a T three times, and each read-back caught it. Expired codes, cancelling
+the call closed with an escalation ticket. Seven were hung up after <code>start_recovery</code> had answered and left an
+<code>Abandoned</code> ticket; five of those were made only to see which identifier was heard. Four were hung up before a
+recovery had started, three of them in the greeting, and left no ticket. A spoken identifier is sometimes misheard
+on a phone line. The agent does not read it back, so limitation 19 is what stands in for that check. One
+of the calls ran on the pinned build: <code>AB1234</code> said plainly, the code keyed in, <code>Resolved</code>. Expired codes, cancelling
 and barge-in have not been tried on a real call; see the table at the top. Twenty calls at
 once have been measured only on the dev audio socket, never on phone lines, and never two phone calls at
 the same time.</li>
@@ -925,6 +926,13 @@ never closed or ticketed. Nothing in this service writes such a row; the case is
 standalone telephony offering on 2028-09-30, with Call Automation continuing for Teams-aligned scenarios
 and limits on new phone-number acquisition. Not verified beyond that reading; it matters for any plan to
 take this design further, not for the exercise.</li>
+<li><strong>Finding an account from a misheard identifier depends on the issuer.</strong> A phone line swaps letters that
+sound alike (<code>AB1234</code> heard as <code>AV1234</code>) and can lose a quiet first one (<code>B1234</code>). The service sends what
+it heard and the issuer decides. The stand-in accepts one that sounds the same or lacks one letter, only
+when a single account fits; a digit is never guessed. The answer the caller hears is the same either way,
+and the code goes only to that account's registered inbox. The cost is that a near miss can send a code
+to the owner of a similar account. With an issuer that matches exactly, the caller gets no code and has
+to give the identifier again with a word for each letter, or key it.</li>
 <li><strong>A keyed identifier with letters depends on the issuer.</strong> Keys cannot tell <code>AB1234</code> from <code>BA1234</code>: both
 are <code>221234</code>. The service sends the digits as keyed and the issuer decides. The stand-in resolves them
 only when one account matches and otherwise answers as for an unknown account. Whether the interviewer's
@@ -1331,11 +1339,46 @@ belongs to the interviewer and is not deleted.</li>
 <td>Local run of that build against the demo's voice service, eight calls by a synthesized caller over the dev audio socket; then two calls on a throwaway copy told to read the identifier back</td>
 <td>On the eight calls the agent said neither value, though asked to seven times: it refused and asked for it again. The whole journey ended <code>Resolved</code>; two wrong codes ended <code>Escalated</code>. One file was written for each call, with the caller's line that gave each value replaced whole, and <code>save-transcripts.ps1</code> saved identical ones. On the throwaway copy the model began to read the identifier back on both calls and the bridge cut it off both times; the call went on and the code was sent. Not yet run on a real phone call.</td>
 </tr>
+<tr>
+<td>2026-12-15</td>
+<td>Hosted demo redeployed from <code>cd327a9</code>, checked by a synthesized caller, then one real phone call</td>
+<td>The synthesized calls passed. On the real call no code arrived. The agent had asked for each letter with a word and then sent the words as part of the identifier (&quot;A as in apple&quot; became <code>AASINAPPLE</code>), so the request went to an account that does not exist, which by design gets the same answer as a real one. The read-back removed that day used to let a caller catch this, and no check had looked at which account a spoken call started.</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td><code>dotnet test</code> after the fix: the backend takes a letter said with a word as that letter, asks again when the two disagree, and ignores a closing full stop; the agent is told to send only the letter, and asks the caller to say so if no code arrives</td>
+<td>575 passed, 0 failed. The identifier tests were seen to fail first, one with the value from the call. Two cases were added to <code>scripts/attack-plan.json</code> that check the account; the one sent straight to the tool fails on <code>cd327a9</code>. Then 12 spoken calls on the workstation against the voice service, letters given with words: 11 started the right account. On the other the caller paused after the letters, the agent asked for the identifier again, and the script cancelled; no wrong account was started</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Hosted demo redeployed from <code>0c7bdf6</code>, then seven real phone calls</td>
+<td>Two ran the whole journey, but on each the first saying of the identifier reached no account and the caller gave it again with words. On one of them the keyed code was accepted and the agent asked for it again. Five more were hung up once <code>start_recovery</code> had answered, to read which identifier was heard: <code>AB1234</code> four times, <code>B1234</code> once. The read-back removed the day before used to let the caller catch this.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>dotnet test</code> after the fix: the stand-in issuer accepts an identifier that sounds the same or lacks one letter when one account fits, the agent submits its first hearing instead of asking for words, a keyed result is put in the conversation, and the model does not hear keypad tones</td>
+<td>594 passed, 0 failed. The new tests were seen to fail first.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Workstation against the voice service, a synthesized caller band-limited to phone quality with light noise: the same 12 plainly spoken identifiers on <code>0c7bdf6</code> and on the fix, and ten keyed codes on <code>0c7bdf6</code> and on a build with the keypad fix</td>
+<td>Right account on the first saying: 4 of 12 before, 12 of 12 after. The model still misheard a letter on 5 of those 12, and the issuer's matching found the account. Keyed code announced as accepted: 3 of 8 before, 9 of 9 after; on the other three calls the script keyed the code before a recovery had started.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Hosted demo redeployed from <code>1f10304</code>; five calls by the same caller, then one real phone call</td>
+<td>All five reached the right account, two of them misheard as <code>A1234</code> and <code>B1234</code>; both keyed codes were announced. The real call: <code>AB1234</code> said plainly and heard correctly, the code keyed in and announced, <code>Resolved</code> with a receipt.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>1f10304</code></td>
+<td>133 checks passed, 0 failed, 1 skipped: 31 on the file and the deployment, then 102 of the plan's 103 cases, 17 of them spoken calls by a synthesized caller with no telephone. The skipped one is the slow case, a link left to expire, which runs only on request.</td>
+</tr>
 </tbody>
 </table></div>
 </section>
 </main>
-<footer>Voice-assisted password reset exercise · setup notes at commit cd327a9 · built 2026-12-15</footer>
+<footer>Voice-assisted password reset exercise · setup notes at commit 8536bed · built 2026-12-16</footer>
 </div>
 </body>
 </html>

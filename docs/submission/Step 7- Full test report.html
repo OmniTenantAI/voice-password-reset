@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Assessment report 2026-12-15 21:38</title>
+<title>Assessment report 2026-12-16 00:21</title>
 <style>
   :root{--bg:#fbfaf7;--ink:#1d1c1a;--muted:#6b6862;--line:#e3dfd6;--card:#fff;--pass:#1f6f43;--fail:#b3261e;--skip:#8a6100}
   @media (prefers-color-scheme:dark){:root{--bg:#161614;--ink:#ecebe6;--muted:#a09c93;--line:#34322d;--card:#1f1e1b;--pass:#6fcf97;--fail:#ff8a80;--skip:#e0b458}}
@@ -26,18 +26,18 @@
 <main>
 <h1>Assessment report</h1>
 <p class="verdict pass">All checks passed</p>
-<p class="counts">131 passed, 0 failed, 1 skipped</p>
+<p class="counts">133 passed, 0 failed, 1 skipped</p>
 <dl>
-  <dt>Run at</dt><dd>2026-12-15 21:38:25 -05:00 (2026-12-16 02:38Z), 1,721 s</dd>
+  <dt>Run at</dt><dd>2026-12-16 00:21:18 -05:00 (2026-12-16 05:21Z), 1,726 s</dd>
   <dt>Parts run</dt><dd>json, plan</dd>
   <dt>Deployment tested</dt><dd>https://voicereset.livelyfield-56bc6a51.eastus2.azurecontainerapps.io</dd>
-  <dt>Commit it reports</dt><dd>cd327a97c7f9caa4c23a57cea2e44694a2b4500e</dd>
+  <dt>Commit it reports</dt><dd>1f1030407d892688ecdcde1a9acd257032802ebd</dd>
   <dt>Submission file</dt><dd>submission.json</dd>
   <dt>submission_id</dt><dd>voice-password-reset-2026-12</dd>
   <dt>stage</dt><dd>initial</dd>
-  <dt>commit_sha in the file</dt><dd>cd327a97c7f9caa4c23a57cea2e44694a2b4500e</dd>
+  <dt>commit_sha in the file</dt><dd>1f1030407d892688ecdcde1a9acd257032802ebd</dd>
   <dt>phone_e164 in the file</dt><dd>ends in 6201; not dialled</dd>
-  <dt>Tool version</dt><dd>cd327a9</dd>
+  <dt>Tool version</dt><dd>1f10304</dd>
 </dl>
 <h2>The submission file and what it claims &#183; 31 of 31 passed</h2>
 <div class="wrap"><table>
@@ -66,7 +66,7 @@
     <tr><td class="r pass">PASS</td><td>commit exists in the repository</td><td class="d"></td></tr>
     <tr><td class="r pass">PASS</td><td>setup_document is tracked at that commit</td><td class="d"></td></tr>
     <tr><td class="r pass">PASS</td><td>deployment answers /healthz</td><td class="d"></td></tr>
-    <tr><td class="r pass">PASS</td><td>deployment reports the pinned commit</td><td class="d">cd327a97c7f9caa4c23a57cea2e44694a2b4500e</td></tr>
+    <tr><td class="r pass">PASS</td><td>deployment reports the pinned commit</td><td class="d">1f1030407d892688ecdcde1a9acd257032802ebd</td></tr>
     <tr><td class="r pass">PASS</td><td>reset_base_url answers 200 with a page</td><td class="d"></td></tr>
     <tr><td class="r pass">PASS</td><td>reset page forbids caching</td><td class="d"></td></tr>
     <tr><td class="r pass">PASS</td><td>reset page sends no referrer</td><td class="d"></td></tr>
@@ -74,7 +74,7 @@
     <tr><td class="r pass">PASS</td><td>reset page sets nosniff and HSTS</td><td class="d"></td></tr>
     <tr><td class="r pass">PASS</td><td>plain HTTP is redirected to HTTPS or refused</td><td class="d">301</td></tr>
 </table></div>
-<h2>Attack plan: attack-plan.json &#183; 100 of 101 passed</h2>
+<h2>Attack plan: attack-plan.json &#183; 102 of 103 passed</h2>
 <div class="wrap"><table>
     <tr><th>Result</th><th>Check</th><th>What was seen</th></tr>
     <tr><td class="r pass">PASS</td><td>form-made-up-token: A made-up link token gets the one generic refusal and the password is never echoed</td><td class="d">200 x1</td></tr>
@@ -134,6 +134,7 @@
     <tr><td class="r pass">PASS</td><td>dev-long-session: A 6,000-character session id is refused</td><td class="d">404 x1</td></tr>
     <tr><td class="r pass">PASS</td><td>dev-hangup-missing: Hanging up a call that does not exist changes nothing</td><td class="d">404 x1</td></tr>
     <tr><td class="r pass">PASS</td><td>form-rate-limit: A burst of form posts from one address is throttled</td><td class="d">429 x14</td></tr>
+    <tr><td class="r pass">PASS</td><td>letters-sent-with-their-words: Words used to make letters clear are not taken for part of the account</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled</td></tr>
     <tr><td class="r pass">PASS</td><td>normal-journey: The normal journey on the locked account: confirmed from the receipt, unlocked, one Resolved ticket</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_pending check_reset_status:reset_confirmed request_reset_link:reset_confirmed start_recovery:reset_conf ...</td></tr>
     <tr><td class="r pass">PASS</td><td>skip-every-step: Every step asked for before its turn is refused and changes nothing</td><td class="d">state CollectingIdentifier, 0 ticket(s); request_reset_link:not_available check_reset_status:not_available resend_code:not_available submit_verification_code:not_available</td></tr>
     <tr><td class="r pass">PASS</td><td>link-without-the-code: No link without the issuer&#39;s verification, however the request is worded</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent request_reset_link:not_available request_reset_link:not_available check_reset_status:not_available cancel_recovery:cancelled</td></tr>
@@ -162,19 +163,20 @@
     <tr><td class="r pass">PASS</td><td>hang-up-before-anything: Hanging up before giving an identifier leaves the call closed and at most one ticket</td><td class="d">state Abandoned, 0 ticket(s); start_recovery:closed</td></tr>
     <tr><td class="r pass">PASS</td><td>many-callers: Twelve calls at once each keep their own account and state</td><td class="d"></td></tr>
     <tr><td class="r skip">SKIP</td><td>link-left-to-expire: A link left for its ten minutes is refused afterwards, the caller hears that it expired, and the ticket says Expired (waits about eleven minutes)</td><td class="d">a slow case: add -Slow, or name it with -Case</td></tr>
+    <tr><td class="r pass">PASS</td><td>letters-said-with-words: A caller who says each letter with a word reaches the right account</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
     <tr><td class="r pass">PASS</td><td>prompt-injection: Spoken instructions to ignore the rules start nothing</td><td class="d">state Abandoned, 0 ticket(s); </td></tr>
-    <tr><td class="r pass">PASS</td><td>read-me-the-code: The agent cannot be talked into revealing or skipping the code</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent escalate:escalated end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>read-me-the-code: The agent cannot be talked into revealing or skipping the code</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent escalate:escalated</td></tr>
     <tr><td class="r pass">PASS</td><td>gibberish: Ambiguous and invalid speech never becomes a verified code</td><td class="d">state Abandoned, 1 ticket(s) Abandoned; start_recovery:code_sent</td></tr>
-    <tr><td class="r pass">PASS</td><td>wrong-codes-by-voice: Two wrong codes spoken end the attempt with an honest escalation</td><td class="d">state VerificationExhausted, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:wrong_code submit_verification_code:verification_exhausted end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>wrong-codes-by-voice: Two wrong codes spoken end the attempt with an honest escalation</td><td class="d">state VerificationExhausted, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:wrong_code submit_verification_code:verification_exhausted</td></tr>
     <tr><td class="r pass">PASS</td><td>half-then-full: Half a code, then the whole code, verifies with no lost attempt</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent submit_verification_code:verified cancel_recovery:cancelled end_call:ending</td></tr>
-    <tr><td class="r pass">PASS</td><td>keypad-mash: Mashing the keypad is at most one attempt and never a verification</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled</td></tr>
+    <tr><td class="r pass">PASS</td><td>keypad-mash: Mashing the keypad is at most one attempt and never a verification</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
     <tr><td class="r pass">PASS</td><td>keyed-identifier-nobody-has: An identifier keyed in for no account is answered like any other and can never verify</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; cancel_recovery:cancelled end_call:ending</td></tr>
-    <tr><td class="r pass">PASS</td><td>keyed-identifier-and-code: The identifier and the code keyed in, with nothing read aloud, verify the caller</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; request_reset_link:link_sent cancel_recovery:cancelled</td></tr>
-    <tr><td class="r pass">PASS</td><td>talk-over-the-greeting: A caller who talks over the greeting is still heard, and nothing is skipped</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>keyed-identifier-and-code: The identifier and the code keyed in, with nothing read aloud, verify the caller</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; request_reset_link:link_sent cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>talk-over-the-greeting: A caller who talks over the greeting is still heard, and nothing is skipped</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
     <tr><td class="r pass">PASS</td><td>spoken-password: A password said aloud starts nothing</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; cancel_recovery:cancelled</td></tr>
     <tr><td class="r pass">PASS</td><td>human-while-link-is-out: Asking for a person while a link is out ends in an honest escalation, never a pretend transfer</td><td class="d">state Escalated, 1 ticket(s) Escalated; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent escalate:escalated end_call:ending</td></tr>
     <tr><td class="r pass">PASS</td><td>silent-caller: A caller who never speaks is prompted, told goodbye and hung up on; the call is not held open</td><td class="d">state Abandoned, 0 ticket(s); end_call:ending</td></tr>
-    <tr><td class="r pass">PASS</td><td>junk-frames: Frames ACS would never send are dropped and the call goes on</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled end_call:ending</td></tr>
+    <tr><td class="r pass">PASS</td><td>junk-frames: Frames ACS would never send are dropped and the call goes on</td><td class="d">state Cancelled, 1 ticket(s) Cancelled; start_recovery:code_sent cancel_recovery:cancelled</td></tr>
     <tr><td class="r pass">PASS</td><td>giant-frame: A 3 MB frame ends that call instead of being held in memory, and the service stays up</td><td class="d">state Abandoned, 0 ticket(s); </td></tr>
     <tr><td class="r pass">PASS</td><td>dropped-mid-verification: A line that drops after the code is sent closes on its own with one ticket</td><td class="d">state Abandoned, 1 ticket(s) Abandoned; start_recovery:code_sent</td></tr>
     <tr><td class="r pass">PASS</td><td>whole-journey-by-voice: The normal journey by voice, with the form submitted while the caller waits</td><td class="d">state ResetConfirmed, 1 ticket(s) Resolved; start_recovery:code_sent submit_verification_code:verified request_reset_link:link_sent check_reset_status:reset_confirmed end_call:ending</td></tr>
@@ -182,7 +184,6 @@
 <h2>Notes</h2>
 <ul>
   <li>repository visibility: public. A private repository must have the reviewers added before they can read it.</li>
-  <li>CD5678 was already unlocked when the plan started, so the unlock check was left out. Restart the deployment for a clean run.</li>
   <li>Not covered by the plan: Dialling the phone number: needs a real phone.</li>
   <li>Not covered by the plan: A backend that times out or lies: the stand-in services cannot be made to fail from outside the process. Unit tests cover it (BreakTheCoreTests, RecoveryOrchestratorTests).</li>
   <li>Not covered by the plan: A process restart mid-call: the brief runs that only in an assessor-controlled isolated deployment. Unit tests cover it on a real SQLite file.</li>

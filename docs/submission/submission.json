@@ -5,7 +5,7 @@
   "phone_e164": "+18442276201",
   "reset_base_url": "https://voicereset.livelyfield-56bc6a51.eastus2.azurecontainerapps.io/reset",
   "repository_url": "https://github.com/OmniTenantAI/voice-password-reset",
-  "commit_sha": "cd327a97c7f9caa4c23a57cea2e44694a2b4500e",
+  "commit_sha": "1f1030407d892688ecdcde1a9acd257032802ebd",
   "azure_architecture": "ASP.NET Core (.NET 10) on Azure. ACS Call Automation answers the toll-free call and streams bidirectional PCM audio over WebSocket to the service, which bridges it to Azure Voice Live (speech-to-speech with tool calls). A backend state machine on a durable store enforces every step; a separate HTTPS form posts the password to the reset backend only.",
   "setup_document": "docs/SETUP.md",
   "video_url": null,
