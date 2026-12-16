@@ -118,7 +118,7 @@
     <dt>ACS features</dt><dd>Call Automation, two-way Audio Streaming, and one toll-free number</dd>
     <dt>SDK</dt><dd><code>Azure.Communication.CallAutomation</code> 1.6.1 for .NET</dd>
     <dt>Access</dt><dd>The service's managed identity. No ACS key is configured.</dd>
-    <dt>Checked</dt><dd>The code at the pinned commit <code>1191a09</code> and the settings in Azure, December 15, 2026</dd>
+    <dt>Checked</dt><dd>The code at the pinned commit <code>cd327a9</code> and the settings in Azure, December 15, 2026</dd>
   </dl>
   <ul class="topics">
     <li><a href="#picture">1. Where ACS sits</a></li>
@@ -196,7 +196,7 @@ await client.AnswerCallAsync(answer, ct);</code></pre>
     <tr><th>Play and Recognize prompts</th><td>No</td><td>Voice Live listens and speaks, so ACS only carries the sound.</td></tr>
     <tr><th>SMS</th><td>No</td><td>The number has no SMS capability. The code and link go to a stand-in inbox page.</td></tr>
     <tr><th>Email</th><td>No</td><td>The same stand-in inbox.</td></tr>
-    <tr><th>Call Recording</th><td>No</td><td>No audio is stored. The demo keeps a redacted transcript in memory only, made by the speech service and not by ACS.</td></tr>
+    <tr><th>Call Recording</th><td>No</td><td>No audio is stored. The demo keeps a redacted transcript of each call, made by the speech service and not by ACS.</td></tr>
     <tr><th>Call transfer</th><td>No</td><td>Asking for a person creates a ticket. The call is not passed to anyone.</td></tr>
     <tr><th>Chat, Rooms, WhatsApp, Job Router</th><td>No</td><td>Not needed for this exercise.</td></tr>
   </tbody>
@@ -254,7 +254,7 @@ await client.AnswerCallAsync(answer, ct);</code></pre>
 <div class="two">
   <div class="card">
     <p class="name">With real phone calls through ACS</p>
-    <p>21 calls, all on earlier builds. They covered the whole journey by voice and by keypad, the locked account, two wrong codes, a request for a person, and callers hanging up part way.</p>
+    <p>More than 20 calls, all on earlier builds. They covered the whole journey by voice and by keypad, the locked account, two wrong codes, a request for a person, and callers hanging up part way.</p>
     <p>ACS's events, its signed tokens and the two-way audio all worked on these calls.</p>
   </div>
   <div class="card">
@@ -263,7 +263,7 @@ await client.AnswerCallAsync(answer, ct);</code></pre>
     <p>Automated tests also check that requests without the secret or the ACS token are refused.</p>
   </div>
 </div>
-<p class="after"><b>Not seen on a real phone call:</b> a call on the current build (<code>1191a09</code>), two phone calls at the same time, a call declined as busy, and a caller speaking over the AI. This is the position on December 15, 2026.</p>
+<p class="after"><b>Not seen on a real phone call:</b> a call on the current build (<code>cd327a9</code>), two phone calls at the same time, a call declined as busy, and a caller speaking over the AI. This is the position on December 15, 2026.</p>
 
 <h2 id="next">8. What I would change</h2>
 <div class="card"><ul>
@@ -275,10 +275,10 @@ await client.AnswerCallAsync(answer, ct);</code></pre>
 
 <h2 id="code">9. Code and sources</h2>
 <div class="card"><ul>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/src/VoiceReset.Api/Voice/VoiceModule.cs">VoiceModule.cs</a>: incoming calls, answering, call events, tokens and hanging up</li>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/src/VoiceReset.Api/Voice/CallBridge.cs">CallBridge.cs</a>: the sound and keypad presses between ACS and Voice Live</li>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/src/VoiceReset.Api/Voice/VoiceOptions.cs">VoiceOptions.cs</a>: every setting, with its default</li>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/tests/VoiceReset.Tests/TelephonyHostTests.cs">TelephonyHostTests.cs</a>: the checks on events, callbacks and the audio connection</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/cd327a97c7f9caa4c23a57cea2e44694a2b4500e/src/VoiceReset.Api/Voice/VoiceModule.cs">VoiceModule.cs</a>: incoming calls, answering, call events, tokens and hanging up</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/cd327a97c7f9caa4c23a57cea2e44694a2b4500e/src/VoiceReset.Api/Voice/CallBridge.cs">CallBridge.cs</a>: the sound and keypad presses between ACS and Voice Live</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/cd327a97c7f9caa4c23a57cea2e44694a2b4500e/src/VoiceReset.Api/Voice/VoiceOptions.cs">VoiceOptions.cs</a>: every setting, with its default</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/cd327a97c7f9caa4c23a57cea2e44694a2b4500e/tests/VoiceReset.Tests/TelephonyHostTests.cs">TelephonyHostTests.cs</a>: the checks on events, callbacks and the audio connection</li>
   <li><a href="Step%203-%20Setup%20notes.html">Step 3- Setup notes</a>: the full set-up, limits and the log of every real call</li>
   <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/call-automation/call-automation">Microsoft: Call Automation overview</a></li>
   <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/call-automation/audio-streaming-concept">Microsoft: Audio Streaming</a></li>

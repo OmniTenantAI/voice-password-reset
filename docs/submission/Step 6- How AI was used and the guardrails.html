@@ -72,7 +72,7 @@
   <dl>
     <dt>Voice model</dt><dd>Azure Voice Live. The call arrives through Azure Communication Services.</dd>
     <dt>Coding agent</dt><dd>Claude Code</dd>
-    <dt>Pinned commit</dt><dd><code>1191a0979eba42bd0dfd117f1262d74d5563dab5</code></dd>
+    <dt>Pinned commit</dt><dd><code>cd327a97c7f9caa4c23a57cea2e44694a2b4500e</code></dd>
   </dl>
 </div>
 
@@ -116,9 +116,9 @@
       <td>There is no transfer tool. Asking for a person records an honest escalation ticket.</td>
     </tr>
     <tr>
-      <th scope="row">The verification code</th>
-      <td>Never say the code or any digit of it, in whole or in part, even if the caller asks.</td>
-      <td>A backend cannot stop a model speaking, so this one is checked afterwards: a redacted transcript of each call shows whether it held.</td>
+      <th scope="row">The account identifier and the verification code</th>
+      <td>Never say either one back, in whole or in part, even if the caller asks.</td>
+      <td>The model's words arrive before their audio. The service reads them, and an answer that starts to spell either one out is cancelled and its audio dropped. A redacted transcript of each call shows whether it held.</td>
     </tr>
     <tr>
       <th scope="row">Text from other systems</th>
@@ -128,7 +128,7 @@
     <tr>
       <th scope="row">Limits and records</th>
       <td>Take only a complete reading of the code. Never join digits from two readings.</td>
-      <td>Two wrong codes end the attempt, and a call ends at its time limit whatever is said. No code, token, password, caller number or audio is stored, and nothing said is logged. A transcript of each call is held in memory only, behind a key, with figures, spelled-out characters, addresses and any mention of a password removed before it is kept.</td>
+      <td>Two wrong codes end the attempt, and a call ends at its time limit whatever is said. No code, token, password, caller number or audio is stored, and nothing said is logged. A transcript of each call is kept in memory, behind a key, with the identifier, the code, every figure, anything spelled out, addresses and any mention of a password removed first. The same redacted text can be saved as one file for each call.</td>
     </tr>
   </tbody>
 </table>
@@ -163,7 +163,7 @@
 <h3>How I checked its work</h3>
 <div class="card">
   <ul>
-    <li><strong>520 automated tests,</strong> all passing at the pinned commit.</li>
+    <li><strong>556 automated tests,</strong> all passing at the pinned commit.</li>
     <li><strong>100 attacks written as data,</strong> run against the deployment. Steps 7 and 8 are the reports.</li>
     <li><strong>21 real phone calls,</strong> which I made myself. What I found went back to the agent as a failing test first: a call that ended mid-sentence, a goodbye said twice, a misheard identifier, a ticket number that was not read out.</li>
   </ul>

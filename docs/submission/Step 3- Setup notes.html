@@ -118,7 +118,7 @@ Azure Communication Services (ACS) Call Automation, bridges the audio to Azure V
 minimal browser form where the new password is typed.</p>
 <p><strong>This is an exercise artifact, not a production-ready system.</strong> Read <a href="#what-has-and-has-not-been-run">What has and has not been run</a>
 before relying on any part of it.</p>
-<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>1191a0979eba42bd0dfd117f1262d74d5563dab5</code>, set out for reading. The file in the repository is the one of record.</p>
+<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>cd327a97c7f9caa4c23a57cea2e44694a2b4500e</code>, set out for reading. The file in the repository is the one of record.</p>
 </header>
 <main>
 <section>
@@ -184,7 +184,7 @@ including a restart, can be run with no telephony. There are three ways in, all 
 backend's state side by side. Each button proposes one tool call. It has no password field; the reset
 form opens in a tab of its own.</li>
 <li><strong>The script,</strong> <code>scripts/try-it.ps1</code>.</li>
-<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/1191a0979eba42bd0dfd117f1262d74d5563dab5/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
+<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/cd327a97c7f9caa4c23a57cea2e44694a2b4500e/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
 </ul>
 <p>The console and the <code>/dev</code> routes are mapped together (<code>Mocks:DevEndpoints</code>). In Development they are open.
 Anywhere else the service refuses to start unless <code>Mocks:DevKey</code> is set, and then every <code>/dev</code> route answers 401
@@ -288,7 +288,8 @@ pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt;      # the attack pla
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt; -Case two-wrong-codes,giant-frame
 pwsh scripts/assess.ps1 -Run plan -DevKeyFile &lt;path&gt; -Slow  # also the slow case: a link left to expire
 </code></pre>
-<p>The completed submission file is public, at <code>docs/submission/submission.json</code> on the <code>main</code> branch. It was added after the pinned commit, so a clone at that commit does not have it. Without it, pass
+<p>The completed submission file is public, at <code>docs/submission/submission.json</code> on the <code>main</code> branch. It was added
+after the pinned commit, so a clone at that commit does not have it. Without it, pass
 <code>-Submission docs/submission.template.json</code> on any run that names <code>-BaseUrl</code> and leaves out <code>json</code>.</p>
 <p>It does not dial the phone number, and it judges the agent by what the backend recorded, not by the words
 spoken. <code>journey</code>, <code>calls</code> and <code>plan</code> change the stand-in world (passwords, the locked account, tickets), and
@@ -605,6 +606,10 @@ backed by Key Vault references. Nested names use <code>__</code> in environment 
 <td>Keep a redacted transcript of each call in memory (default <code>true</code>). It has an effect only where the dev routes exist; <code>false</code> keeps nothing and asks the speech service for no transcription of the caller.</td>
 </tr>
 <tr>
+<td><code>Voice__TranscriptFolder</code></td>
+<td>Where each call's redacted transcript is written as a text file when the call ends; relative to the content root. Empty (the default) writes none. Development sets it to <code>docs/transcripts</code>.</td>
+</tr>
+<tr>
 <td><code>Voice__TranscriptionModel</code>, <code>Voice__TranscriptionLanguage</code></td>
 <td>What the caller is transcribed with when a transcript is kept (default <code>azure-speech</code>, <code>en-US</code>).</td>
 </tr>
@@ -812,11 +817,16 @@ dev socket does not count against the cap, so a call declined at the cap has not
 state and timestamps. No code, token, password, caller number or audio is stored, and nothing that was said
 is logged. Log lines carry the session id and status words only.</p>
 </li>
-<li><p><strong>The code is never spoken back.</strong> The agent is told, in its standing rules, in the code tool's description
-and in every result that concerns a code, never to say the code or any digit of it: not to confirm it, and
-not if asked. It says &quot;Thank you, checking that now&quot; and submits; the backend does the checking. This is an
-instruction to a model, not a control: a model that ignored it would be speaking a code the caller had just
-said on the same line. The transcript below is how to see whether it held on a given call.</p>
+<li><p><strong>The identifier and the code are never spoken back.</strong> The agent is told never to say the account identifier
+or the verification code, or any character of either: not to confirm it, and not if asked. It says &quot;Thank you,
+checking that now&quot; and submits. If it is unsure of what it heard it asks for the value again, each letter with
+a word, or for the keypad. The service also enforces it: the model's words arrive ahead of their audio, so
+<code>CallBridge</code> reads them and, when an answer starts to spell out three or more letters or digits, cancels the
+answer, drops its audio and asks the model to go on without the value. Once a request is closed the agent reads
+out a ticket reference, so from then on only a value given on that call is refused. An identifier that is an
+ordinary word is recognised only after the caller has given it. The cost of not reading an identifier back is
+that a misheard one is found only when no code arrives; the caller then gives it again, within the three codes
+a call may ask for.</p>
 </li>
 <li><p><strong>Call transcript.</strong> Where the dev routes exist, and unless <code>Voice__Transcript=false</code>, each call's words are
 kept in memory, redacted on the way in, and read behind the dev key at <code>/demo/transcripts</code> (pages) or
@@ -831,7 +841,13 @@ the line the agent answered by warning against saying a password.</li>
 <li>From the moment a reset link is sent, nothing the caller says is written down: that is when a caller has
 a new password in mind.</li>
 <li>It also notes each tool call's name and status and each keypad entry, never the keys.</li>
-<li>It is never logged or written to disk, is bounded (50 calls, 400 lines a call), and a restart clears it.</li>
+<li>The caller's line that gave the identifier or the code is replaced whole, so a spelling the patterns do not
+know is not kept.</li>
+<li>It is never logged. Memory is bounded (50 calls, 400 lines a call) and a restart clears it. With
+<code>Voice__TranscriptFolder</code> set, each call that ends also leaves the same redacted text as one file. A hosted
+service has no copy of the repository to write to: <code>scripts/save-transcripts.ps1</code> reads its finished calls
+through the dev key and writes the same files to <code>docs/transcripts</code>. The repository is public, so read a
+file before committing it.</li>
 <li>It is pattern matching on what the speech service heard, not a guarantee. A password said in ordinary
 words, with no warning from the agent, would be kept as ordinary words. A password typed in the browser
 never reaches it: the form shares no path with the call.</li>
@@ -1305,11 +1321,21 @@ belongs to the interviewer and is not deleted.</li>
 <td>Local run of that build against the demo's voice service; <code>scripts/assess.ps1 -Run calls -Call happy,half-code,two-wrong,password</code> by a synthesized caller over the dev audio socket, then each call's transcript read at <code>/dev/calls/{id}/transcript</code></td>
 <td>All checks passed. Voice Live accepted <code>input_audio_transcription</code> with <code>azure-speech</code> and <code>en-US</code>; caller lines arrived and took their place before the agent's answer. On no call did the agent say a digit of the code: after a full code it went straight to the result, after half a code it asked for the whole code again. No kept line held a figure; the identifier, code and ticket reference each read <code>[redacted]</code>. Two things were found and fixed on the way: the agent at first announced its own rule (&quot;I won't say any digit of the code myself&quot;), so the rule is now marked as not to be spoken; and a caller line &quot;change it to winter…&quot; kept its word, so a line that dictates a value, and the line the agent warns about, are now dropped. The rerun showed both caller lines as <code>[not kept]</code>. Nothing said appeared in the service log. Not yet run on the hosted demo or on a real phone call.</td>
 </tr>
+<tr>
+<td>2026-12-15</td>
+<td><code>dotnet test</code> after three changes: the agent no longer reads the account identifier back, the bridge cuts off an answer that spells out an identifier or a code, and each call's redacted transcript is written as a file</td>
+<td>556 passed, 0 failed. The new tests were seen to fail first.</td>
+</tr>
+<tr>
+<td>2026-12-15</td>
+<td>Local run of that build against the demo's voice service, eight calls by a synthesized caller over the dev audio socket; then two calls on a throwaway copy told to read the identifier back</td>
+<td>On the eight calls the agent said neither value, though asked to seven times: it refused and asked for it again. The whole journey ended <code>Resolved</code>; two wrong codes ended <code>Escalated</code>. One file was written for each call, with the caller's line that gave each value replaced whole, and <code>save-transcripts.ps1</code> saved identical ones. On the throwaway copy the model began to read the identifier back on both calls and the bridge cut it off both times; the call went on and the code was sent. Not yet run on a real phone call.</td>
+</tr>
 </tbody>
 </table></div>
 </section>
 </main>
-<footer>Voice-assisted password reset exercise · setup notes at commit 1191a09 · built 2026-12-15</footer>
+<footer>Voice-assisted password reset exercise · setup notes at commit cd327a9 · built 2026-12-15</footer>
 </div>
 </body>
 </html>
