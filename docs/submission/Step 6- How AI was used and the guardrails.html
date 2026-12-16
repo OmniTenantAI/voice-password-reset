@@ -72,7 +72,7 @@
   <dl>
     <dt>Voice model</dt><dd>Azure Voice Live. The call arrives through Azure Communication Services.</dd>
     <dt>Coding agent</dt><dd>Claude Code</dd>
-    <dt>Pinned commit</dt><dd><code>1f1030407d892688ecdcde1a9acd257032802ebd</code></dd>
+    <dt>Pinned commit</dt><dd><code>18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf</code></dd>
   </dl>
 </div>
 
@@ -128,7 +128,7 @@
     <tr>
       <th scope="row">Limits and records</th>
       <td>Take only a complete reading of the code. Never join digits from two readings.</td>
-      <td>Two wrong codes end the attempt, and a call ends at its time limit whatever is said. No code, token, password, caller number or audio is stored, and nothing said is logged. A transcript of each call is kept in memory, behind a key, with the identifier, the code, every figure, anything spelled out, addresses and any mention of a password removed first. The same redacted text can be saved as one file for each call.</td>
+      <td>Two wrong codes end the attempt, and a call ends at its time limit whatever is said. No code, token, password, caller number or audio is stored, and nothing said is logged. A transcript of each call is kept in memory, and on this demo anyone with the address can read it once the call has ended. It is kept with the identifier, the code, every figure, anything spelled out, addresses and any mention of a password removed first. That is pattern matching, not a guarantee. The same redacted text can be saved as one file for each call.</td>
     </tr>
   </tbody>
 </table>
@@ -163,7 +163,7 @@
 <h3>How I checked its work</h3>
 <div class="card">
   <ul>
-    <li><strong>594 automated tests,</strong> all passing at the pinned commit.</li>
+    <li><strong>609 automated tests,</strong> all passing at the pinned commit.</li>
     <li><strong>100 attacks written as data,</strong> run against the deployment. Steps 7 and 8 are the reports.</li>
     <li><strong>33 real phone calls,</strong> which I made myself. What I found went back to the agent as a failing test first: a call that ended mid-sentence, a goodbye said twice, a misheard identifier, a ticket number that was not read out.</li>
   </ul>

@@ -118,7 +118,7 @@ Azure Communication Services (ACS) Call Automation, bridges the audio to Azure V
 minimal browser form where the new password is typed.</p>
 <p><strong>This is an exercise artifact, not a production-ready system.</strong> Read <a href="#what-has-and-has-not-been-run">What has and has not been run</a>
 before relying on any part of it.</p>
-<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>8536bedc13731e33f3025f4cc333f49dedf135c5</code>, set out for reading. The file in the repository is the one of record.</p>
+<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>b2c8ec1570940f5501489083c5e22298f9da822b</code>, set out for reading. The file in the repository is the one of record.</p>
 </header>
 <main>
 <section>
@@ -184,7 +184,7 @@ including a restart, can be run with no telephony. There are three ways in, all 
 backend's state side by side. Each button proposes one tool call. It has no password field; the reset
 form opens in a tab of its own.</li>
 <li><strong>The script,</strong> <code>scripts/try-it.ps1</code>.</li>
-<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/8536bedc13731e33f3025f4cc333f49dedf135c5/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
+<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/b2c8ec1570940f5501489083c5e22298f9da822b/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
 </ul>
 <p>The console and the <code>/dev</code> routes are mapped together (<code>Mocks:DevEndpoints</code>). In Development they are open.
 Anywhere else the service refuses to start unless <code>Mocks:DevKey</code> is set, and then every <code>/dev</code> route answers 401
@@ -192,8 +192,10 @@ without the key (<code>x-dev-key</code> header, or the cookie set by <code>/demo
 a caller on a real phone call reads their code and link from. It is behind the key too unless <code>Mocks:OpenInbox</code>
 is set, which lifts the key from that page, the account list and the mailboxes only
 (<code>/demo/inbox/accounts</code>, <code>/demo/inbox/{account}/messages</code>); the console and every <code>/dev</code> route keep it.
-<code>/demo/transcripts</code>, linked from the console, lists recent calls and shows each one's redacted transcript; it
-keeps the key as well. What it holds and what it cannot promise is under Boundaries, &quot;Call transcript&quot;.
+<code>/demo/transcripts</code>, linked from the console and the inbox, lists recent calls and shows each one's redacted
+transcript. It keeps the key as well unless <code>Mocks:OpenTranscripts</code> is set, which lifts the key from those pages
+only. Without the key a call is listed once it has ended. What it holds and what it cannot promise is under
+Boundaries, &quot;Call transcript&quot;.
 The console's session view shows whether an account exists, which a caller is never told.
 Each stand-in message says which recovery for that account it came from and whether it still works (<code>call</code>,
 <code>live</code>), and each stand-in ticket when it was recorded, so the inbox page can set a finished call's messages
@@ -550,6 +552,10 @@ backed by Key Vault references. Nested names use <code>__</code> in environment 
 <td><code>true</code> serves the caller's inbox (<code>/demo/inbox</code>, the account list and each stand-in mailbox) without the dev key. Default <code>false</code>. Nothing else is opened.</td>
 </tr>
 <tr>
+<td><code>Mocks__OpenTranscripts</code></td>
+<td><code>true</code> serves the redacted transcripts of finished calls (<code>/demo/transcripts</code>) without the dev key: anyone with the address can read what was said on every recent call, as redacted. The pages never show a session id. Default <code>false</code>. Nothing else is opened.</td>
+</tr>
+<tr>
 <td><code>Mocks__Accounts</code></td>
 <td>Stand-in accounts; a trailing <code>!</code> marks one that starts locked.</td>
 </tr>
@@ -829,8 +835,9 @@ that a misheard one is found only when no code arrives; the caller then gives it
 a call may ask for.</p>
 </li>
 <li><p><strong>Call transcript.</strong> Where the dev routes exist, and unless <code>Voice__Transcript=false</code>, each call's words are
-kept in memory, redacted on the way in, and read behind the dev key at <code>/demo/transcripts</code> (pages) or
-<code>/dev/transcripts</code> and <code>/dev/calls/{sessionId}/transcript</code> (JSON, or <code>?format=text</code>). Without the dev routes
+kept in memory, redacted on the way in, and read at <code>/demo/transcripts</code> (pages; behind the dev key unless
+<code>Mocks__OpenTranscripts</code> is set) or, always behind the key, <code>/dev/transcripts</code> and
+<code>/dev/calls/{sessionId}/transcript</code> (JSON, or <code>?format=text</code>). Without the dev routes
 nothing is kept and the speech service is not asked to transcribe the caller. What it keeps and loses:</p>
 <ul>
 <li>Every figure is removed, written as a digit or as a run of number words, with anything spelled out a
@@ -1374,11 +1381,31 @@ belongs to the interviewer and is not deleted.</li>
 <td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>1f10304</code></td>
 <td>133 checks passed, 0 failed, 1 skipped: 31 on the file and the deployment, then 102 of the plan's 103 cases, 17 of them spoken calls by a synthesized caller with no telephone. The skipped one is the slow case, a link left to expire, which runs only on request.</td>
 </tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>dotnet test</code> after adding <code>Mocks:OpenTranscripts</code>, and removing letters spelled with a mark between them (&quot;A:B&quot;) from transcripts</td>
+<td>609 passed, 0 failed. Seen to fail first: 12 on the routes and pages over HTTP, 2 on redaction.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Local run in Production with a dev key and <code>Mocks:OpenTranscripts</code> on; one call by a synthesized caller, then requests with no key</td>
+<td>The finished call's page and plain text were read, redacted, with no session id on them. <code>/demo</code> still redirected to the unlock page; <code>/dev/transcripts</code>, <code>/dev/tickets</code> and <code>/dev/accounts</code> answered 401.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Hosted demo redeployed from <code>18df905</code> with <code>Mocks__OpenTranscripts=true</code>; requests over HTTPS with no key</td>
+<td><code>/healthz</code> reported that commit; <code>/demo/transcripts</code> and <code>/demo/inbox</code> answered. <code>/demo</code> and its script redirected to the unlock page; <code>/dev/transcripts</code>, <code>/dev/tickets</code>, <code>/dev/accounts</code> and <code>/dev/inbox/AB1234</code> answered 401.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>18df905</code></td>
+<td>132 checks passed, 1 failed, 1 skipped (the slow case, which runs only on request). The failure is a spoken call that heard no greeting: the service's log shows the connection to Azure's voice service failing before it opened (<code>WebSocketException</code>). The service tries that connection once, so the call was ended in silence with no ticket; nothing was started. It is the only such failure in 287 calls the hosted demo has logged since 2026-12-11. The same case passed when repeated on its own.</td>
+</tr>
 </tbody>
 </table></div>
 </section>
 </main>
-<footer>Voice-assisted password reset exercise · setup notes at commit 8536bed · built 2026-12-16</footer>
+<footer>Voice-assisted password reset exercise · setup notes at commit b2c8ec1 · built 2026-12-16</footer>
 </div>
 </body>
 </html>

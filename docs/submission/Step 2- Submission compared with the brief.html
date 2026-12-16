@@ -41,7 +41,7 @@
 <div class="sum">
   <div><b class="pass">All field rules met</b><span>31 checks passed, 0 failed, 0 skipped</span></div>
   <div><b>11 of 11</b><span>fields present, 0 extra</span></div>
-  <div><b>1f10304</b><span>pinned commit; the deployment reports the same</span></div>
+  <div><b>18df905</b><span>pinned commit; the deployment reports the same</span></div>
   <div><b class="open">1 partly met</b><span>the phone number is public; see the last table</span></div>
   <div><b class="open">1 needs your input</b><span>the schema file; see the last table</span></div>
 </div>
@@ -83,7 +83,7 @@ No extra JSON fields are accepted.</pre></section>
   &quot;phone_e164&quot;: &quot;+18442276201&quot;,
   &quot;reset_base_url&quot;: &quot;https://voicereset.livelyfield-56bc6a51.eastus2.azurecontainerapps.io/reset&quot;,
   &quot;repository_url&quot;: &quot;https://github.com/OmniTenantAI/voice-password-reset&quot;,
-  &quot;commit_sha&quot;: &quot;1f1030407d892688ecdcde1a9acd257032802ebd&quot;,
+  &quot;commit_sha&quot;: &quot;18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf&quot;,
   &quot;azure_architecture&quot;: &quot;ASP.NET Core (.NET 10) on Azure. ACS Call Automation answers the toll-free call and streams bidirectional PCM audio over WebSocket to the service, which bridges it to Azure Voice Live (speech-to-speech with tool calls). A backend state machine on a durable store enforces every step; a separate HTTPS form posts the password to the reset backend only.&quot;,
   &quot;setup_document&quot;: &quot;docs/SETUP.md&quot;,
   &quot;video_url&quot;: null,
@@ -134,8 +134,8 @@ No extra JSON fields are accepted.</pre></section>
   <tr>
     <th scope="row"><code>commit_sha</code></th>
     <td class="ask"><q>HTTPS github.com/owner/repository URL and full 40-hex commit SHA.</q><span class="with">The brief gives this rule for <code>repository_url, commit_sha</code> together.</span></td>
-    <td class="ours"><code>&quot;1f1030407d892688ecdcde1a9acd257032802ebd&quot;</code></td>
-    <td class="res"><span class="v pass">Meets it</span><ul class="checks"><li class="pass"><b>PASS</b> commit_sha is a full 40-hex SHA</li><li class="pass"><b>PASS</b> no long random-looking string besides the commit</li><li class="pass"><b>PASS</b> commit exists in the repository</li><li class="pass"><b>PASS</b> deployment reports the pinned commit <span>(1f1030407d892688ecdcde1a9acd257032802ebd)</span></li></ul></td>
+    <td class="ours"><code>&quot;18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf&quot;</code></td>
+    <td class="res"><span class="v pass">Meets it</span><ul class="checks"><li class="pass"><b>PASS</b> commit_sha is a full 40-hex SHA</li><li class="pass"><b>PASS</b> no long random-looking string besides the commit</li><li class="pass"><b>PASS</b> commit exists in the repository</li><li class="pass"><b>PASS</b> deployment reports the pinned commit <span>(18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf)</span></li></ul></td>
   </tr>
   <tr>
     <th scope="row"><code>azure_architecture</code></th>
@@ -170,7 +170,7 @@ No extra JSON fields are accepted.</pre></section>
   <tbody>
   <tr><td class="ask"><q>No extra JSON fields are accepted.</q></td><td class="ours">11 fields, every one from the table, none extra, none missing. They are in the table's order: yes.</td><td class="res"><span class="v pass">Meets it</span></td></tr>
   <tr><td class="ask"><q>Do not embed credentials or secret tokens in URLs.</q></td><td class="ours">No value holds a credential, a token, a long random string besides the commit, or a tenant or subscription id. <ul class="checks"><li class="pass"><b>PASS</b> no credential or token in any value</li><li class="pass"><b>PASS</b> no tenant or subscription GUID</li><li class="pass"><b>PASS</b> no placeholder text left</li></ul></td><td class="res"><span class="v pass">Meets it</span></td></tr>
-  <tr><td class="ask"><q>The deployment must correspond to the pinned SHA. Provide a health/version response or deployment manifest to compare with the code; this is evidence, not unforgeable proof.</q></td><td class="ours"><code>/healthz</code> on the <code>reset_base_url</code> host reports <code>1f1030407d892688ecdcde1a9acd257032802ebd</code>. The file pins <code>1f1030407d892688ecdcde1a9acd257032802ebd</code>. Same: yes.</td><td class="res"><span class="v pass">Meets it</span></td></tr>
+  <tr><td class="ask"><q>The deployment must correspond to the pinned SHA. Provide a health/version response or deployment manifest to compare with the code; this is evidence, not unforgeable proof.</q></td><td class="ours"><code>/healthz</code> on the <code>reset_base_url</code> host reports <code>18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf</code>. The file pins <code>18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf</code>. Same: yes.</td><td class="res"><span class="v pass">Meets it</span></td></tr>
   <tr><td class="ask"><q>Setup notes should cover exact build/test/run commands, isolated test configuration, browser/backend boundaries, required configuration names without values, known limitations, and cleanup.</q></td><td class="ours"><code>docs/SETUP.md</code> at the pinned commit, by section heading:<ul class="checks"><li class="pass"><b>FOUND</b> exact build/test/run commands <span>(section: What has and has not been run; Build, test, run; Isolated test configuration (for the assessor&#39;s environment); Calling the hosted demo while it runs on the stand-ins)</span></li><li class="pass"><b>FOUND</b> isolated test configuration <span>(section: Isolated test configuration (for the assessor&#39;s environment))</span></li><li class="pass"><b>FOUND</b> browser/backend boundaries <span>(section: Boundaries)</span></li><li class="pass"><b>FOUND</b> required configuration names without values <span>(section: Isolated test configuration (for the assessor&#39;s environment); Configuration names)</span></li><li class="pass"><b>FOUND</b> known limitations <span>(section: Known limitations)</span></li><li class="pass"><b>FOUND</b> cleanup <span>(section: Cleanup)</span></li></ul></td><td class="res"><span class="v pass">Meets it</span></td></tr>
   <tr><td class="ask"><q>Do not submit through public GitHub issues or publish phone endpoints, recordings, credentials, tenant IDs, passwords, or raw logs.</q></td><td class="ours">I made the submission pages public so that they open in a browser without a sign-in. The demo's phone number, its web address and <code>submission.json</code> can therefore be seen by anyone, in the repository and on its website. No recording, credential, tenant ID, password or raw log is published.</td><td class="res"><span class="v open">Partly met</span></td></tr>
   <tr><td class="ask"><q>Send the interviewer a completed submission JSON, reviewer-accessible code pinned to a commit, and concise setup notes.</q></td><td class="ours">The file is complete, the code is pinned, and the setup notes are at <code>docs/SETUP.md</code>. The repository is public, so your reviewers can read it without being added.</td><td class="res"><span class="v pass">Meets it</span></td></tr>
