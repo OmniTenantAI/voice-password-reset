@@ -22,7 +22,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
     private WebSocket _model = null!;
     private Task _bridge = null!;
     private string _sessionId = null!;
-    private readonly VoiceOptions _voice = new() { ResetPollSeconds = 1, KeypadIdleSeconds = 1, ClosingAnswerSeconds = 1 };
+    private readonly VoiceOptions _voice = new() { ResetPollSeconds = 1, KeypadIdleSeconds = 1, ClosingAnswerSeconds = 1, ConnectSeconds = 1 };
 
     public async Task InitializeAsync()
     {
@@ -83,6 +83,53 @@ public sealed class CallBridgeTests : IAsyncLifetime
             AgentPrompt.Greeting,
             greeting.RootElement.GetProperty("response").GetProperty("pre_generated_assistant_message")
                 .GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
+    /// <summary>Seen live: one connection to the voice service hung for some 20 seconds and failed, and the caller heard silence, then a hang-up.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_voice_connection_that_fails_or_hangs_once_is_tried_again_and_the_caller_is_greeted(bool hangs)
+    {
+        var (model, bridgeModelEnd) = SocketPair.Create();
+        var connector = new FlakyConnector(failures: 1, bridgeModelEnd, hangs);
+        var (sessionId, _, bridge) = await StartAsync(connector);
+
+        using var greeting = await NextFromBridgeAsync(model, "response.create");
+
+        Assert.Equal(
+            AgentPrompt.Greeting,
+            greeting.RootElement.GetProperty("response").GetProperty("pre_generated_assistant_message")
+                .GetProperty("content")[0].GetProperty("text").GetString());
+        Assert.Equal(2, connector.Attempts);
+        Assert.DoesNotContain("conn-" + sessionId, _h.Calls.HungUp);
+        model.Abort();
+        await bridge.WaitAsync(Patience);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_voice_service_that_stays_down_is_tried_twice_then_the_call_is_hung_up(bool hangs)
+    {
+        var (_, unused) = SocketPair.Create();
+        var connector = new FlakyConnector(failures: int.MaxValue, unused, hangs);
+        var (sessionId, _, bridge) = await StartAsync(connector);
+
+        await bridge.WaitAsync(Patience);
+
+        Assert.Equal(2, connector.Attempts);
+        Assert.Contains("conn-" + sessionId, _h.Calls.HungUp);
+    }
+
+    private async Task<(string SessionId, WebSocket Caller, Task Bridge)> StartAsync(IVoiceConnector connector)
+    {
+        var sessionId = await _h.NewCallAsync();
+        var (bridgeCallerEnd, caller) = SocketPair.Create();
+        var bridge = new CallBridge(
+            sessionId, "conn-" + sessionId, bridgeCallerEnd, connector, new ToolDispatcher(_h.Orchestrator), _h.Orchestrator,
+            _h.Calls, _voice, _h.Recovery, TimeProvider.System, NullLogger<CallBridge>.Instance);
+        return (sessionId, caller, bridge.RunAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -761,6 +808,26 @@ public sealed class CallBridgeTests : IAsyncLifetime
     internal sealed class FixedConnector(WebSocket socket) : IVoiceConnector
     {
         public Task<WebSocket> ConnectAsync(CancellationToken ct) => Task.FromResult(socket);
+    }
+
+    private sealed class FlakyConnector(int failures, WebSocket socket, bool hangs) : IVoiceConnector
+    {
+        public int Attempts { get; private set; }
+
+        public async Task<WebSocket> ConnectAsync(CancellationToken ct)
+        {
+            if (++Attempts > failures)
+            {
+                return socket;
+            }
+
+            if (hangs)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+
+            throw new WebSocketException(WebSocketError.Faulted);
+        }
     }
 
     internal static class SocketPair

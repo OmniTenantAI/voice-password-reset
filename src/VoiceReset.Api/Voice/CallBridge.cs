@@ -85,6 +85,8 @@ public sealed class CallBridgeFactory(
 ///   cancelled and what is left of it dropped (<see cref="SpokenValueGuard"/>).
 /// - The bridge holds no authority: a tool call is handed to <see cref="ToolDispatcher"/> with the
 ///   session id of this connection, and what comes back is all the model is told.
+/// - A new call's connection to the voice service is tried twice, each try for at most
+///   <see cref="VoiceOptions.ConnectSeconds"/>: the caller hears nothing until it opens.
 /// - However the bridge ends, the call is hung up and the recovery session is told the call ended.
 /// </summary>
 public sealed partial class CallBridge(
@@ -181,7 +183,7 @@ public sealed partial class CallBridge(
 
         try
         {
-            _voice = await connector.ConnectAsync(ct);
+            _voice = await ConnectVoiceAsync(ct);
             await SendVoiceAsync(SessionUpdate(), ct);
             await RequestResponseAsync(GreetingResponse(), ct);
             log.LogInformation("Session {SessionId}: voice session open", sessionId);
@@ -210,6 +212,33 @@ public sealed partial class CallBridge(
             log.LogInformation(
                 "Session {SessionId}: bridge ended ({Reason}); caller audio messages {CallerAudio}, agent audio {AgentAudio:F1} s, goodbyes {Goodbyes}",
                 sessionId, _endedBy ?? "request aborted", Interlocked.Read(ref _callerAudioMessages), _agentAudioSeconds, _goodbyes);
+        }
+    }
+
+    private async Task<WebSocket> ConnectVoiceAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await TryConnectAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogWarning("Session {SessionId}: voice connection failed ({Error}); trying once more", sessionId, ex.GetType().Name);
+            return await TryConnectAsync(ct);
+        }
+    }
+
+    private async Task<WebSocket> TryConnectAsync(CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(voice.ConnectSeconds));
+        try
+        {
+            return await connector.ConnectAsync(limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException();
         }
     }
 
