@@ -178,6 +178,33 @@ public static partial class SpokenInput
         return keys.ToString();
     }
 
+    /// <summary>
+    /// An identifier by how it sounds on a phone line: letters that are mistaken for each other become
+    /// one letter, so "AB1234" and "AV1234" are the same. Digits stay apart from each other, so two
+    /// accounts that differ by a number never sound alike. It finds an account; it proves nothing.
+    /// </summary>
+    public static string SoundSpelling(string identifier) =>
+        string.Concat(identifier.Select(c => char.ToUpperInvariant(c) switch
+        {
+            'B' or 'C' or 'D' or 'E' or 'G' or 'P' or 'T' or 'V' or 'Z' or '3' => 'B',
+            'A' or 'H' or 'J' or 'K' or '8' => 'A',
+            'M' or 'N' => 'M',
+            'F' or 'S' or 'X' => 'F',
+            'I' or 'Y' => 'I',
+            'Q' or 'U' => 'Q',
+            'O' or '0' => 'O',
+            var other => other,
+        }));
+
+    /// <summary>
+    /// Whether <paramref name="heard"/> is the identifier with one letter lost, as "AB1234" arrives as
+    /// "B1234" when a quiet first letter is missed or taken for the word "a". A lost digit does not count.
+    /// </summary>
+    public static bool LostOneLetter(string heard, string identifier) =>
+        heard.Length == identifier.Length - 1
+        && Enumerable.Range(0, identifier.Length).Any(i =>
+            char.IsAsciiLetter(identifier[i]) && SoundSpelling(identifier.Remove(i, 1)) == SoundSpelling(heard));
+
     private static IEnumerable<string> Tokenize(string spoken)
     {
         var current = new StringBuilder();

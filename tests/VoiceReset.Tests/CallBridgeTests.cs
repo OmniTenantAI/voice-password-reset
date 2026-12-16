@@ -64,6 +64,7 @@ public sealed class CallBridgeTests : IAsyncLifetime
         var toolNames = session.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();
         Assert.Equal(ToolDispatcher.Tools.Select(t => t.Name), toolNames);
         Assert.False(session.TryGetProperty("input_audio_transcription", out _));
+        Assert.Equal(800, session.GetProperty("turn_detection").GetProperty("prefix_padding_ms").GetInt32()); // a quiet first letter is kept
         Assert.Contains("Never ask for", session.GetProperty("instructions").GetString());
 
         // No tool lets the model name a session, and only the first names an account.
@@ -140,11 +141,48 @@ public sealed class CallBridgeTests : IAsyncLifetime
             await SendAsync(_acs, """{"kind":"DtmfData","dtmfData":{"data":"DIGIT"}}""".Replace("DIGIT", digit.ToString()));
         }
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        var instructions = update.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        var instructions = update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString();
         Assert.Contains("keypad", instructions);
         Assert.Contains("The code was accepted", instructions);
         Assert.Equal(RecoveryState.Verified, (await _h.SessionAsync(_sessionId)).State);
+    }
+
+    [Fact]
+    public async Task A_keyed_result_stays_in_the_conversation_for_any_later_answer()
+    {
+        // Told only in the instructions of one response, the result is gone when the model answers
+        // something else: a caller whose code was accepted was asked for the code again.
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+
+        await KeyAsync(_h.CodeFor(Harness.Account));
+
+        using var added = await NextFromBridgeAsync(_model, "conversation.item.create");
+        var item = added.RootElement.GetProperty("item");
+        Assert.Equal("message", item.GetProperty("type").GetString());
+        Assert.Equal("system", item.GetProperty("role").GetString());
+        Assert.Contains("The code was accepted", item.GetProperty("content")[0].GetProperty("text").GetString());
+        using var asked = await NextFromBridgeAsync(_model, "response.create");
+        Assert.False(asked.RootElement.TryGetProperty("response", out _)); // the standing instructions stay in force
+    }
+
+    [Fact]
+    public async Task The_model_does_not_hear_the_tones_of_the_keypad()
+    {
+        await FinishGreetingAsync();
+
+        await KeyAsync("2");
+        await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"BBBB","silent":false}}""");
+
+        (await NextFromBridgeAsync(_model, "input_audio_buffer.clear")).Dispose();
+        using var during = await NextFromBridgeAsync(_model, "input_audio_buffer.append");
+        Assert.Equal("AAAA", during.RootElement.GetProperty("audio").GetString()); // silence of the same length
+
+        await Task.Delay(TimeSpan.FromSeconds(1.3));
+        await SendAsync(_acs, """{"kind":"AudioData","audioData":{"data":"BBBB","silent":false}}""");
+        using var after = await NextFromBridgeAsync(_model, "input_audio_buffer.append");
+        Assert.Equal("BBBB", after.RootElement.GetProperty("audio").GetString());
     }
 
     [Fact]
@@ -165,8 +203,8 @@ public sealed class CallBridgeTests : IAsyncLifetime
             await SendAsync(_acs, """{"kind":"DtmfData","dtmfData":{"data":"DIGIT"}}""".Replace("DIGIT", digit.ToString()));
         }
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        Assert.Contains("The code was accepted", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        Assert.Contains("The code was accepted", update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString());
         Assert.Equal(1, _h.Enterprise.IssuerSubmissions);
     }
 
@@ -177,8 +215,8 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
         await KeyAsync(KeyedAccount + "#");
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        var instructions = update.RootElement.GetProperty("response").GetProperty("instructions").GetString();
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        var instructions = update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString();
         Assert.Contains("on the keypad", instructions);
         Assert.Contains("verification code is on its way", instructions);
         Assert.Equal(RecoveryState.CodeSent, (await _h.SessionAsync(_sessionId)).State);
@@ -192,8 +230,8 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
         await KeyAsync(KeyedAccount);
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        Assert.Contains("verification code is on its way", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        Assert.Contains("verification code is on its way", update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString());
         Assert.Single(_h.Enterprise.ReadInbox(Harness.Account));
         Assert.Equal(1, (await _h.SessionAsync(_sessionId)).ChallengesIssued);
     }
@@ -223,8 +261,8 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
         await KeyAsync(_h.CodeFor(Harness.Account));
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        Assert.Contains("The code was accepted", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        Assert.Contains("The code was accepted", update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString());
         Assert.Equal(RecoveryState.Verified, (await _h.SessionAsync(_sessionId)).State);
     }
 
@@ -235,10 +273,10 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
         await KeyAsync("999999#");
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
         Assert.Equal(
             AgentPrompt.BackendUpdate(AgentPrompt.KeyedIdentifier + ToolOutcome.CodeSent(_h.Recovery.CodeLength).Guidance),
-            update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+            update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString());
         Assert.Equal(RecoveryState.CodeSent, (await _h.SessionAsync(_sessionId)).State);
         Assert.All(_h.Enterprise.Accounts, account => Assert.Empty(_h.Enterprise.ReadInbox(account.Identifier)));
     }
@@ -250,8 +288,8 @@ public sealed class CallBridgeTests : IAsyncLifetime
 
         await KeyAsync("12#");
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        Assert.Contains("did not get a usable account identifier", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        Assert.Contains("did not get a usable account identifier", update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString());
         var session = await _h.SessionAsync(_sessionId);
         Assert.Equal(RecoveryState.CollectingIdentifier, session.State);
         Assert.Equal(0, session.ChallengesIssued);

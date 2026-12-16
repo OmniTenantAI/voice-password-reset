@@ -116,6 +116,24 @@ public sealed class AgentPromptTests
         Assert.Contains("leave out any word", ToolOutcome.NeedIdentifier.Guidance);
     }
 
+    /// <summary>Told to ask when unsure, the agent asked for a word with each letter on calls it had heard correctly.</summary>
+    [Fact]
+    public void The_first_saying_of_the_identifier_is_submitted_rather_than_asked_for_again()
+    {
+        var instructions = AgentPrompt.Instructions(6);
+        var start = ToolDispatcher.Tools.Single(tool => tool.Name == "start_recovery");
+
+        Assert.Contains("call start_recovery straight away with your best hearing", instructions);
+        Assert.Contains("even if you are unsure of a letter", instructions);
+        Assert.Contains("even if you are unsure of a letter", start.Description);
+        Assert.DoesNotContain("if you are unsure of any character", instructions);
+        Assert.DoesNotContain("If you are unsure of any character", start.Description);
+    }
+
+    [Fact]
+    public void A_letter_a_at_the_start_is_not_taken_for_the_word() =>
+        Assert.Contains("may begin with the letter A", AgentPrompt.Instructions(6));
+
     [Fact]
     public void The_caller_is_asked_to_say_so_when_no_code_arrives() =>
         Assert.Contains("tell you if no code arrives", ToolOutcome.CodeSent(6).Guidance);

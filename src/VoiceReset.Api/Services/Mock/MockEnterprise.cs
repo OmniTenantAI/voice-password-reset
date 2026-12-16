@@ -267,7 +267,9 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
 
     /// <summary>
     /// The account an identifier names: its own name, or the digits a caller keys for it when
-    /// exactly one account is keyed that way. Keys two accounts share name neither.
+    /// exactly one account is keyed that way, or, when
+    /// exactly one account fits, a name that sounds the same on a phone line or lost one letter there. What two accounts share names neither. The code still goes only to
+    /// the account's registered inbox, and the caller hears the same answer whichever it was.
     /// </summary>
     private string? ResolveAccount(string identifier)
     {
@@ -276,13 +278,26 @@ public sealed class MockEnterprise(IOptions<MockOptions> options, TimeProvider t
             return identifier.ToUpperInvariant();
         }
 
-        if (identifier.Length == 0 || !identifier.All(char.IsAsciiDigit))
+        if (identifier.Length == 0)
         {
             return null;
         }
 
-        var keyedAlike = _accounts.Keys.Where(a => SpokenInput.KeypadSpelling(a) == identifier).Take(2).ToArray();
-        return keyedAlike.Length == 1 ? keyedAlike[0] : null;
+        if (identifier.All(char.IsAsciiDigit))
+        {
+            return OnlyOne(a => SpokenInput.KeypadSpelling(a) == identifier);
+        }
+
+        // One whole identifier that sounds the same is the better reading than one with a letter lost.
+        return _accounts.Keys.Any(SoundsTheSame) ? OnlyOne(SoundsTheSame) : OnlyOne(a => SpokenInput.LostOneLetter(identifier, a));
+
+        bool SoundsTheSame(string account) => SpokenInput.SoundSpelling(account) == SpokenInput.SoundSpelling(identifier);
+
+        string? OnlyOne(Func<string, bool> fits)
+        {
+            var found = _accounts.Keys.Where(fits).Take(2).ToArray();
+            return found.Length == 1 ? found[0] : null;
+        }
     }
 
     private static PolicyViolation? CheckPolicy(string account, string password)

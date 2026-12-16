@@ -20,7 +20,7 @@ public sealed class ToolDispatcher(RecoveryOrchestrator orchestrator, ToolTrace?
     public static readonly IReadOnlyList<ToolDefinition> Tools =
     [
         new("start_recovery",
-            "Start account recovery as soon as the caller has said their whole account identifier. If you are unsure of any character, ask them to say it again instead of calling this. Never say any character of the identifier aloud, before or after you call it.",
+            "Start account recovery as soon as the caller has said their account identifier. Send your best hearing of it, even if you are unsure of a letter. Never say any character of the identifier aloud, before or after you call it.",
             new
             {
                 type = "object",

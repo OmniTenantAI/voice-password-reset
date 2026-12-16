@@ -432,8 +432,8 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   is logged. Log lines carry the session id and status words only.
 - **The identifier and the code are never spoken back.** The agent is told never to say the account identifier
   or the verification code, or any character of either: not to confirm it, and not if asked. It says "Thank you,
-  checking that now" and submits. If it is unsure of what it heard it asks for the value again, each letter with
-  a word, or for the keypad. The service also enforces it: the model's words arrive ahead of their audio, so
+  checking that now" and submits its best hearing of an identifier the first time, so a caller is not asked for
+  a word with each letter unless no code arrives. An unclear code is asked for again, or for the keypad. The service also enforces it: the model's words arrive ahead of their audio, so
   `CallBridge` reads them and, when an answer starts to spell out three or more letters or digits, cancels the
   answer, drops its audio and asks the model to go on without the value. Once a request is closed the agent reads
   out a ticket reference, so from then on only a value given on that call is refused. An identifier that is an
@@ -532,7 +532,14 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
     standalone telephony offering on 2028-09-30, with Call Automation continuing for Teams-aligned scenarios
     and limits on new phone-number acquisition. Not verified beyond that reading; it matters for any plan to
     take this design further, not for the exercise.
-19. **A keyed identifier with letters depends on the issuer.** Keys cannot tell `AB1234` from `BA1234`: both
+19. **Finding an account from a misheard identifier depends on the issuer.** A phone line swaps letters that
+    sound alike (`AB1234` heard as `AV1234`) and can lose a quiet first one (`B1234`). The service sends what
+    it heard and the issuer decides. The stand-in accepts one that sounds the same or lacks one letter, only
+    when a single account fits; a digit is never guessed. The answer the caller hears is the same either way,
+    and the code goes only to that account's registered inbox. The cost is that a near miss can send a code
+    to the owner of a similar account. With an issuer that matches exactly, the caller gets no code and has
+    to give the identifier again with a word for each letter, or key it.
+20. **A keyed identifier with letters depends on the issuer.** Keys cannot tell `AB1234` from `BA1234`: both
     are `221234`. The service sends the digits as keyed and the issuer decides. The stand-in resolves them
     only when one account matches and otherwise answers as for an unknown account. Whether the interviewer's
     issuer accepts a keypad spelling is not known; if it does not, a caller who keys an identifier that has

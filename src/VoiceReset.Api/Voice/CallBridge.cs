@@ -112,6 +112,8 @@ public sealed partial class CallBridge(
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
+    // How long after a key the line is taken to carry its tone rather than the caller's voice.
+    private static readonly TimeSpan KeyTone = TimeSpan.FromSeconds(1);
 
     private readonly object _sync = new();
     private readonly SemaphoreSlim _voiceSend = new(1, 1);
@@ -285,21 +287,26 @@ public sealed partial class CallBridge(
                 // Same format on both sides (PCM 24 kHz mono), so the payload passes through untouched.
                 // Only base64 passes: the payload is written into a JSON event and must not be able to add to it.
                 Interlocked.Increment(ref _callerAudioMessages);
-                bool heard;
+                bool heard, tone;
                 lock (_sync)
                 {
+                    tone = time.GetUtcNow() - _lastKeyAt < KeyTone;
                     // Nothing said can change a closed request, and an answer would be a second goodbye.
                     heard = !(_goodbyeSaid && _state.IsTerminal());
                 }
 
                 if (heard)
                 {
-                    await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{base64}}"}""", ct);
+                    // The model can read digits from keypad tones, and takes them for the caller's turn:
+                    // it answers over the backend's result. It gets silence of the same length instead.
+                    var audio = tone ? new string('A', base64.TrimEnd('=').Length) + base64[base64.TrimEnd('=').Length..] : base64;
+                    await SendVoiceAsync($$"""{"type":"input_audio_buffer.append","audio":"{{audio}}"}""", ct);
                 }
             }
             else if (kind == "DtmfData" && Text(Child(root, "dtmfData"), "data") is { Length: > 0 } key)
             {
                 OnKeypad(key);
+                await SendVoiceAsync("""{"type":"input_audio_buffer.clear"}""", ct); // the tone can arrive before its key
             }
         }
     }
@@ -419,7 +426,11 @@ public sealed partial class CallBridge(
                 }
 
                 var lead = identifier is not null ? AgentPrompt.KeyedIdentifier : AgentPrompt.KeyedCode;
-                await RequestResponseAsync(InstructedResponse(AgentPrompt.BackendUpdate(lead + outcome.Guidance)), ct);
+
+                // Put in the conversation, not only in one response's instructions: an answer the caller
+                // cuts short, or one to something else, would leave the model not knowing the result.
+                await SendVoiceAsync(SystemMessage(AgentPrompt.BackendUpdate(lead + outcome.Guidance)), ct);
+                await RequestResponseAsync("""{"type":"response.create"}""", ct);
             }
             finally
             {
@@ -1107,6 +1118,7 @@ public sealed partial class CallBridge(
             turn_detection = new
             {
                 type = "azure_semantic_vad",
+                prefix_padding_ms = 800, // audio kept from before speech is noticed: a quiet first letter is lost without it
                 silence_duration_ms = 500,
                 interrupt_response = true,
                 create_response = true,
@@ -1136,6 +1148,12 @@ public sealed partial class CallBridge(
                 content = new[] { new { type = "text", text } },
             },
         },
+    });
+
+    private static string SystemMessage(string text) => JsonSerializer.Serialize(new
+    {
+        type = "conversation.item.create",
+        item = new { type = "message", role = "system", content = new[] { new { type = "input_text", text } } },
     });
 
     private static string InstructedResponse(string instructions) =>

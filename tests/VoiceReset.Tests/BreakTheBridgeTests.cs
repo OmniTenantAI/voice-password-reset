@@ -239,6 +239,57 @@ public sealed class BreakTheBridgeTests : IAsyncLifetime
         Assert.Empty(twins.Enterprise.ReadInbox("BA1234"));
     }
 
+    [Theory]
+    [InlineData("AV1234", "AB1234")]
+    [InlineData("8B1234", "AB1234")]
+    [InlineData("DD5678", "CD5678")]
+    [InlineData("TD5678", "CD5678")]
+    [InlineData("B1234", "AB1234")]
+    [InlineData("V1234", "AB1234")]
+    [InlineData("C5678", "CD5678")]
+    public async Task A_letter_misheard_as_one_that_sounds_like_it_still_reaches_the_account(string heard, string account)
+    {
+        var sessionId = await _h.NewCallAsync();
+
+        var outcome = await _h.Orchestrator.StartRecoveryAsync(sessionId, heard, default);
+
+        Assert.Equal("code_sent", outcome.Status);
+        Assert.Single(_h.Enterprise.ReadInbox(account));
+    }
+
+    [Theory]
+    [InlineData("AM1234")]
+    [InlineData("AB1235")]
+    [InlineData("AB12345")]
+    [InlineData("AB123")]
+    [InlineData("1234")]
+    [InlineData("M1234")]
+    [InlineData("ZZ9999")]
+    public async Task An_identifier_that_sounds_like_no_account_reaches_none_and_gets_the_same_answer(string heard)
+    {
+        var sessionId = await _h.NewCallAsync();
+
+        var outcome = await _h.Orchestrator.StartRecoveryAsync(sessionId, heard, default);
+
+        Assert.Equal(ToolOutcome.CodeSent(_h.Recovery.CodeLength), outcome);
+        Assert.All(_h.Enterprise.Accounts, account => Assert.Empty(_h.Enterprise.ReadInbox(account.Identifier)));
+    }
+
+    [Fact]
+    public async Task An_identifier_that_sounds_like_two_accounts_reaches_neither_but_an_exact_one_is_taken()
+    {
+        using var alike = new Harness(["AB1234", "AD1234"]);
+
+        await alike.Orchestrator.StartRecoveryAsync(await alike.NewCallAsync(), "B1234", default);
+        await alike.Orchestrator.StartRecoveryAsync(await alike.NewCallAsync(), "AV1234", default);
+        Assert.Empty(alike.Enterprise.ReadInbox("AB1234"));
+        Assert.Empty(alike.Enterprise.ReadInbox("AD1234"));
+
+        await alike.Orchestrator.StartRecoveryAsync(await alike.NewCallAsync(), "AD1234", default);
+        Assert.Empty(alike.Enterprise.ReadInbox("AB1234"));
+        Assert.Single(alike.Enterprise.ReadInbox("AD1234"));
+    }
+
     [Fact]
     public async Task A_short_keypad_entry_ended_with_hash_is_not_an_attempt()
     {
@@ -250,8 +301,8 @@ public sealed class BreakTheBridgeTests : IAsyncLifetime
             await SendAsync(_acs, KeyFrame(key));
         }
 
-        using var update = await NextFromBridgeAsync(_model, "response.create");
-        Assert.Contains("no attempt was used", update.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        using var update = await NextFromBridgeAsync(_model, "conversation.item.create");
+        Assert.Contains("no attempt was used", update.RootElement.GetProperty("item").GetProperty("content")[0].GetProperty("text").GetString());
         Assert.Equal(0, _h.Enterprise.IssuerSubmissions);
     }
 
