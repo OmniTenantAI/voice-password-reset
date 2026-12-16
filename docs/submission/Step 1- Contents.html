@@ -76,7 +76,7 @@
   <p>This folder holds the initial submission for the voice-assisted password reset exercise, and more than the brief asks for at this stage. The service is deployed and answers calls today, and everything behind it is written down here. Each name below opens the file.</p>
   <dl>
     <dt>Prepared</dt><dd>2026-12-16</dd>
-    <dt>Pinned commit</dt><dd><code>18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf</code></dd>
+    <dt>Pinned commit</dt><dd><code>074cb27e8f8ec254f4c40a01513176bc57d3a2bd</code></dd>
     <dt>Stage</dt><dd>initial</dd>
   </dl>
 </div>
@@ -179,7 +179,7 @@
   </li>
   <li class="file">
     <a href="Step%207-%20Full%20test%20report.html">Step 7- Full test report.html</a>
-    <p>The whole attack plan run against the deployment on 2026-12-16, on the pinned commit: 132 checks passed and one failed. The failure is a spoken call that got no greeting, because the connection to Azure's voice service failed before it opened and the service tries it only once. It is the only one in 287 calls since December 11, and the same call passed when repeated. 102 of the plan's 103 cases ran, 17 of them spoken calls; the one left out is the slow case, a link left to expire, which runs only on request.</p>
+    <p>The whole attack plan run against the deployment on 2026-12-16, on the pinned commit: 133 checks passed, none failed. Earlier runs that day found calls left silent when Azure's voice service did not answer; the service now starts up to five connections and uses the first to open. The setup notes' log has the failures and the fix. 102 of the plan's 103 cases ran, 17 of them spoken calls; the one left out is the slow case, a link left to expire, which runs only on request.</p>
     <p class="aside">The caller is synthesized, not a telephone; the real calls are in the setup notes' verification log. This run starts with the submission checks, which are also in the next report on their own.</p>
   </li>
   <li class="file">

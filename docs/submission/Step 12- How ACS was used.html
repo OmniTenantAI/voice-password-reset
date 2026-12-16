@@ -118,7 +118,7 @@
     <dt>ACS features</dt><dd>Call Automation, two-way Audio Streaming, and one toll-free number</dd>
     <dt>SDK</dt><dd><code>Azure.Communication.CallAutomation</code> 1.6.1 for .NET</dd>
     <dt>Access</dt><dd>The service's managed identity. No ACS key is configured.</dd>
-    <dt>Checked</dt><dd>The code at the pinned commit <code>18df905</code> and the settings in Azure, December 16, 2026</dd>
+    <dt>Checked</dt><dd>The code at the pinned commit <code>074cb27</code> and the settings in Azure, December 16, 2026</dd>
   </dl>
   <ul class="topics">
     <li><a href="#picture">1. Where ACS sits</a></li>
@@ -254,7 +254,7 @@ await client.AnswerCallAsync(answer, ct);</code></pre>
 <div class="two">
   <div class="card">
     <p class="name">With real phone calls through ACS</p>
-    <p>33 calls. The last was on the build before this one (<code>1f10304</code>): the whole journey, with the identifier said and the code keyed in. The only changes since are who can read a transcript and what is removed from it. Between them the calls covered the whole journey by voice and by keypad, the locked account, two wrong codes, a request for a person, and callers hanging up part way.</p>
+    <p>33 calls. The last was on an earlier build (<code>1f10304</code>): the whole journey, with the identifier said and the code keyed in. The changes since are who can read a transcript, what is removed from it, and up to five tries at connecting to Azure's voice service as a call starts. Between them the calls covered the whole journey by voice and by keypad, the locked account, two wrong codes, a request for a person, and callers hanging up part way.</p>
     <p>ACS's events, its signed tokens and the two-way audio all worked on these calls.</p>
   </div>
   <div class="card">
@@ -275,10 +275,10 @@ await client.AnswerCallAsync(answer, ct);</code></pre>
 
 <h2 id="code">9. Code and sources</h2>
 <div class="card"><ul>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf/src/VoiceReset.Api/Voice/VoiceModule.cs">VoiceModule.cs</a>: incoming calls, answering, call events, tokens and hanging up</li>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf/src/VoiceReset.Api/Voice/CallBridge.cs">CallBridge.cs</a>: the sound and keypad presses between ACS and Voice Live</li>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf/src/VoiceReset.Api/Voice/VoiceOptions.cs">VoiceOptions.cs</a>: every setting, with its default</li>
-  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/18df9052ce3a735a3bbf2fc2f5cf2a1b6b22c4cf/tests/VoiceReset.Tests/TelephonyHostTests.cs">TelephonyHostTests.cs</a>: the checks on events, callbacks and the audio connection</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/074cb27e8f8ec254f4c40a01513176bc57d3a2bd/src/VoiceReset.Api/Voice/VoiceModule.cs">VoiceModule.cs</a>: incoming calls, answering, call events, tokens and hanging up</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/074cb27e8f8ec254f4c40a01513176bc57d3a2bd/src/VoiceReset.Api/Voice/CallBridge.cs">CallBridge.cs</a>: the sound and keypad presses between ACS and Voice Live</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/074cb27e8f8ec254f4c40a01513176bc57d3a2bd/src/VoiceReset.Api/Voice/VoiceOptions.cs">VoiceOptions.cs</a>: every setting, with its default</li>
+  <li><a href="https://github.com/OmniTenantAI/voice-password-reset/blob/074cb27e8f8ec254f4c40a01513176bc57d3a2bd/tests/VoiceReset.Tests/TelephonyHostTests.cs">TelephonyHostTests.cs</a>: the checks on events, callbacks and the audio connection</li>
   <li><a href="Step%203-%20Setup%20notes.html">Step 3- Setup notes</a>: the full set-up, limits and the log of every real call</li>
   <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/call-automation/call-automation">Microsoft: Call Automation overview</a></li>
   <li><a href="https://learn.microsoft.com/en-us/azure/communication-services/concepts/call-automation/audio-streaming-concept">Microsoft: Audio Streaming</a></li>

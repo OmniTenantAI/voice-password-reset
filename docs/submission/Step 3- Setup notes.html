@@ -118,7 +118,7 @@ Azure Communication Services (ACS) Call Automation, bridges the audio to Azure V
 minimal browser form where the new password is typed.</p>
 <p><strong>This is an exercise artifact, not a production-ready system.</strong> Read <a href="#what-has-and-has-not-been-run">What has and has not been run</a>
 before relying on any part of it.</p>
-<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>b2c8ec1570940f5501489083c5e22298f9da822b</code>, set out for reading. The file in the repository is the one of record.</p>
+<p class="pin">This page is <code>docs/SETUP.md</code> as it is at commit <code>b169464d890ce789be52d33436b3c74aeeca5dfe</code>, set out for reading. The file in the repository is the one of record.</p>
 </header>
 <main>
 <section>
@@ -184,7 +184,7 @@ including a restart, can be run with no telephony. There are three ways in, all 
 backend's state side by side. Each button proposes one tool call. It has no password field; the reset
 form opens in a tab of its own.</li>
 <li><strong>The script,</strong> <code>scripts/try-it.ps1</code>.</li>
-<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/b2c8ec1570940f5501489083c5e22298f9da822b/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
+<li><strong>By hand,</strong> with the commands in <a href="https://github.com/OmniTenantAI/voice-password-reset/blob/b169464d890ce789be52d33436b3c74aeeca5dfe/docs/TRY-IT-LOCALLY.md">TRY-IT-LOCALLY.md</a>.</li>
 </ul>
 <p>The console and the <code>/dev</code> routes are mapped together (<code>Mocks:DevEndpoints</code>). In Development they are open.
 Anywhere else the service refuses to start unless <code>Mocks:DevKey</code> is set, and then every <code>/dev</code> route answers 401
@@ -606,6 +606,10 @@ backed by Key Vault references. Nested names use <code>__</code> in environment 
 <tr>
 <td><code>Voice__ClosingAnswerSeconds</code></td>
 <td>How long a closed call may stay quiet with no goodbye (default 8) before the agent is told once to say it. Quiet for as long again, the call is ended. Whenever a call is due to end and nobody has said goodbye, the service says a fixed one itself first, and gives it the same number of seconds to play.</td>
+</tr>
+<tr>
+<td><code>Voice__ConnectSeconds</code></td>
+<td>How long a new call waits for its connection to the voice service before starting another beside it (default 2). The caller hears nothing until one opens; the first to open is used and the others are dropped. After five tries, about ten seconds, the call is ended.</td>
 </tr>
 <tr>
 <td><code>Voice__Transcript</code></td>
@@ -1401,11 +1405,41 @@ belongs to the interviewer and is not deleted.</li>
 <td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>18df905</code></td>
 <td>132 checks passed, 1 failed, 1 skipped (the slow case, which runs only on request). The failure is a spoken call that heard no greeting: the service's log shows the connection to Azure's voice service failing before it opened (<code>WebSocketException</code>). The service tries that connection once, so the call was ended in silence with no ticket; nothing was started. It is the only such failure in 287 calls the hosted demo has logged since 2026-12-11. The same case passed when repeated on its own.</td>
 </tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>dotnet test</code> after the fix for that silent call: the connection to the voice service is given 5 seconds (<code>Voice__ConnectSeconds</code>) and tried twice. The log put the failed one at some 20 seconds, where others open in about two, so a second try alone would have come too late</td>
+<td>613 passed, 0 failed. The four new cases, a connection that fails and one that hangs, were seen to fail first. Against a stand-in for the voice service: the real fault cannot be caused on purpose.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>0b79be7</code>, which tried the voice connection twice for five seconds</td>
+<td>6 checks failed. Two calls were not greeted because both tries ran out of time; others needed the second try. The rest coincided with connections from the workstation dropping while its VPN was on.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>The voice service's handshake on its own, from the workstation with no VPN, one every five seconds</td>
+<td>8 of 72 were answered <code>408</code> after 21 seconds, on each of three models; most of the others opened in about a quarter of a second, 8 took longer than two. So the fault is in Azure's service, and one call in nine would meet it on a single try.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>dotnet test</code> after the change: while no voice connection has opened another is started beside it every two seconds, five at most, and the first to open is used</td>
+<td>614 passed, 0 failed. The three cases that changed were seen to fail first. Against the real service, 80 starts each way at more than its published connection rate: 68 connected, against 38 with two tries of five seconds.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td>Hosted demo redeployed from <code>074cb27</code>; 40 short calls, one every five seconds, hanging up at the first sound</td>
+<td>All 40 were greeted, 39 within three seconds and one after nine. Thirty such calls on <code>0b79be7</code> had left 3 silent.</td>
+</tr>
+<tr>
+<td>2026-12-16</td>
+<td><code>scripts/assess.ps1 -Run json,plan</code> against the hosted demo on <code>074cb27</code></td>
+<td>133 checks passed, 0 failed, 1 skipped: 31 on the file and the deployment, then 102 of the plan's 103 cases, 17 of them spoken calls by a synthesized caller with no telephone. The skipped one is the slow case, a link left to expire, which runs only on request. No real phone call has been made on this build.</td>
+</tr>
 </tbody>
 </table></div>
 </section>
 </main>
-<footer>Voice-assisted password reset exercise · setup notes at commit b2c8ec1 · built 2026-12-16</footer>
+<footer>Voice-assisted password reset exercise · setup notes at commit b169464 · built 2026-12-16</footer>
 </div>
 </body>
 </html>
