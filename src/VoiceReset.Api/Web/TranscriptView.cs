@@ -23,6 +23,9 @@ public static class TranscriptView
     public static string FileName(string sessionId, DateTimeOffset startedAt) =>
         startedAt.UtcDateTime.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "Z_" + Tail(sessionId) + ".txt";
 
+    /// <summary>What the pages call a call: its file's name, so no page or address holds a session id.</summary>
+    public static string Reference(TranscriptCall call) => Path.GetFileNameWithoutExtension(call.File);
+
     private static string Tail(string sessionId) =>
         string.Concat(sessionId.Where(char.IsAsciiLetterOrDigit)) is var id && id.Length > 6 ? id[^6..] : id;
 
@@ -46,13 +49,18 @@ public static class TranscriptView
         return text.ToString();
     }
 
-    public static string ListPage(IReadOnlyList<TranscriptCall> calls)
+    public static string ListPage(IReadOnlyList<TranscriptCall> calls, bool withKey)
     {
         var body = new StringBuilder("<section class=\"panel\"><div class=\"panel-head\"><h2>Recent calls</h2>")
-            .Append("<a class=\"button\" href=\"/demo\">Console</a></div>");
+            .Append(withKey ? "<a class=\"button\" href=\"/demo\">Console</a></div>" : "<a class=\"button\" href=\"/demo/inbox\">Caller's inbox</a></div>");
+        if (!withKey)
+        {
+            body.Append("<p class=\"note\">A call is listed here once it has ended. Load the page again after hanging up.</p>");
+        }
+
         if (calls.Count == 0)
         {
-            body.Append("<p class=\"note\">No call has been transcribed since the service last started.</p>");
+            body.Append("<p class=\"note\">No finished call is held. A restart of the service clears them.</p>");
         }
         else
         {
@@ -60,9 +68,9 @@ public static class TranscriptView
             foreach (var call in calls)
             {
                 body.Append("<li class=\"mail\"><time>").Append(call.Lines).Append(call.Lines == 1 ? " line" : " lines").Append("</time>")
-                    .Append("<a class=\"subject\" href=\"/demo/transcripts/").Append(Uri.EscapeDataString(call.SessionId)).Append("\">Call started ")
+                    .Append("<a class=\"subject\" href=\"/demo/transcripts/").Append(Uri.EscapeDataString(Reference(call))).Append("\">Call started ")
                     .Append(Encode(call.StartedAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))).Append(" UTC</a>")
-                    .Append("<p class=\"body link\">").Append(Encode(call.SessionId)).Append("</p></li>");
+                    .Append("<p class=\"body link\">Call ending ").Append(Encode(Tail(call.SessionId))).Append("</p></li>");
             }
 
             body.Append("</ol>");
@@ -71,11 +79,11 @@ public static class TranscriptView
         return Page("call transcripts", body.Append("</section>").ToString());
     }
 
-    public static string CallPage(string sessionId, IReadOnlyList<TranscriptLine> lines)
+    public static string CallPage(TranscriptCall call, IReadOnlyList<TranscriptLine> lines)
     {
         var body = new StringBuilder("<section class=\"panel\"><div class=\"panel-head\"><h2>One call</h2>")
             .Append("<a class=\"button\" href=\"/demo/transcripts\">All calls</a></div>")
-            .Append("<p class=\"note\">Session <code>").Append(Encode(sessionId)).Append("</code>");
+            .Append("<p class=\"note\">Call ending <code>").Append(Encode(Tail(call.SessionId))).Append("</code>");
         if (lines.Count == 0)
         {
             body.Append(". No lines are held for this call.</p>");
@@ -83,7 +91,7 @@ public static class TranscriptView
         else
         {
             body.Append(", ").Append(Encode(lines[0].At.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))).Append(". Times are UTC. ")
-                .Append("<a href=\"/dev/calls/").Append(Uri.EscapeDataString(sessionId)).Append("/transcript?format=text\">Plain text</a></p>")
+                .Append("<a href=\"/demo/transcripts/").Append(Uri.EscapeDataString(Reference(call))).Append("?format=text\">Plain text</a></p>")
                 .Append("<ol class=\"transcript whole\">");
             foreach (var line in lines)
             {

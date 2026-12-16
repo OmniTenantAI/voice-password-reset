@@ -67,7 +67,7 @@ public static partial class TranscriptRedactor
     {
         var text = SpelledWithAWord().Replace(said, Mark);
         text = SpokenAddress().Replace(text, Mark);
-        text = HyphenBetweenCharacters().Replace(text, " ");
+        text = MarkBetweenCharacters().Replace(text, " ");
 
         var tokens = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var kinds = Array.ConvertAll(tokens, Classify);
@@ -167,8 +167,9 @@ public static partial class TranscriptRedactor
     [GeneratedRegex(@"\S+\s+at\s+\S+\s+dot\s+[A-Za-z]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SpokenAddress();
 
-    [GeneratedRegex(@"(?<=\b[A-Za-z0-9])-(?=[A-Za-z0-9]\b)", RegexOptions.CultureInvariant)]
-    private static partial Regex HyphenBetweenCharacters();
+    // "A-B", "A:B", "A.B.": characters spelled with a mark between them and no space.
+    [GeneratedRegex(@"(?<=\b[A-Za-z0-9])[-:.,/_](?=[A-Za-z0-9]\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex MarkBetweenCharacters();
 
     [GeneratedRegex(@"\d+", RegexOptions.CultureInvariant)]
     private static partial Regex AnyDigit();

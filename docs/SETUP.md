@@ -56,8 +56,10 @@ without the key (`x-dev-key` header, or the cookie set by `/demo/unlock`). `/dem
 a caller on a real phone call reads their code and link from. It is behind the key too unless `Mocks:OpenInbox`
 is set, which lifts the key from that page, the account list and the mailboxes only
 (`/demo/inbox/accounts`, `/demo/inbox/{account}/messages`); the console and every `/dev` route keep it.
-`/demo/transcripts`, linked from the console, lists recent calls and shows each one's redacted transcript; it
-keeps the key as well. What it holds and what it cannot promise is under Boundaries, "Call transcript".
+`/demo/transcripts`, linked from the console and the inbox, lists recent calls and shows each one's redacted
+transcript. It keeps the key as well unless `Mocks:OpenTranscripts` is set, which lifts the key from those pages
+only. Without the key a call is listed once it has ended. What it holds and what it cannot promise is under
+Boundaries, "Call transcript".
 The console's session view shows whether an account exists, which a caller is never told.
 Each stand-in message says which recovery for that account it came from and whether it still works (`call`,
 `live`), and each stand-in ticket when it was recorded, so the inbox page can set a finished call's messages
@@ -287,6 +289,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Mocks__DevEndpoints` | Expose `/dev` and the demo pages. Open in Development; elsewhere they need `Mocks__DevKey`. Ignored unless every service is a stand-in. |
 | `Mocks__DevKey` | Key for `/dev` and the demo pages, at least 16 characters. Required outside Development. Supply it from a secret store. |
 | `Mocks__OpenInbox` | `true` serves the caller's inbox (`/demo/inbox`, the account list and each stand-in mailbox) without the dev key. Default `false`. Nothing else is opened. |
+| `Mocks__OpenTranscripts` | `true` serves the redacted transcripts of finished calls (`/demo/transcripts`) without the dev key: anyone with the address can read what was said on every recent call, as redacted. The pages never show a session id. Default `false`. Nothing else is opened. |
 | `Mocks__Accounts` | Stand-in accounts; a trailing `!` marks one that starts locked. |
 | `Mocks__ResetBaseUrl` | Where the stand-in issuer points reset links. |
 | `Voice__PublicBaseUrl` | This service's public HTTPS origin. ACS calls back to it. |
@@ -441,8 +444,9 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   that a misheard one is found only when no code arrives; the caller then gives it again, within the three codes
   a call may ask for.
 - **Call transcript.** Where the dev routes exist, and unless `Voice__Transcript=false`, each call's words are
-  kept in memory, redacted on the way in, and read behind the dev key at `/demo/transcripts` (pages) or
-  `/dev/transcripts` and `/dev/calls/{sessionId}/transcript` (JSON, or `?format=text`). Without the dev routes
+  kept in memory, redacted on the way in, and read at `/demo/transcripts` (pages; behind the dev key unless
+  `Mocks__OpenTranscripts` is set) or, always behind the key, `/dev/transcripts` and
+  `/dev/calls/{sessionId}/transcript` (JSON, or `?format=text`). Without the dev routes
   nothing is kept and the speech service is not asked to transcribe the caller. What it keeps and loses:
   - Every figure is removed, written as a digit or as a run of number words, with anything spelled out a
     character at a time, "C as in Charlie" spellings, email addresses, links and long unbroken strings. That
@@ -643,3 +647,5 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-16 | Workstation against the voice service, a synthesized caller band-limited to phone quality with light noise: the same 12 plainly spoken identifiers on `0c7bdf6` and on the fix, and ten keyed codes on `0c7bdf6` and on a build with the keypad fix | Right account on the first saying: 4 of 12 before, 12 of 12 after. The model still misheard a letter on 5 of those 12, and the issuer's matching found the account. Keyed code announced as accepted: 3 of 8 before, 9 of 9 after; on the other three calls the script keyed the code before a recovery had started. |
 | 2026-12-16 | Hosted demo redeployed from `1f10304`; five calls by the same caller, then one real phone call | All five reached the right account, two of them misheard as `A1234` and `B1234`; both keyed codes were announced. The real call: `AB1234` said plainly and heard correctly, the code keyed in and announced, `Resolved` with a receipt. |
 | 2026-12-16 | `scripts/assess.ps1 -Run json,plan` against the hosted demo on `1f10304` | 133 checks passed, 0 failed, 1 skipped: 31 on the file and the deployment, then 102 of the plan's 103 cases, 17 of them spoken calls by a synthesized caller with no telephone. The skipped one is the slow case, a link left to expire, which runs only on request. |
+| 2026-12-16 | `dotnet test` after adding `Mocks:OpenTranscripts`, and removing letters spelled with a mark between them ("A:B") from transcripts | 609 passed, 0 failed. Seen to fail first: 12 on the routes and pages over HTTP, 2 on redaction. |
+| 2026-12-16 | Local run in Production with a dev key and `Mocks:OpenTranscripts` on; one call by a synthesized caller, then requests with no key | The finished call's page and plain text were read, redacted, with no session id on them. `/demo` still redirected to the unlock page; `/dev/transcripts`, `/dev/tickets` and `/dev/accounts` answered 401. |

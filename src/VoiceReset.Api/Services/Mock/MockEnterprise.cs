@@ -31,6 +31,13 @@ public sealed class MockOptions
     /// </summary>
     public bool OpenInbox { get; set; }
 
+    /// <summary>
+    /// Serve the redacted transcripts of finished calls (/demo/transcripts) without the dev key.
+    /// Anyone who can reach the service can then read what was said on every recent call, as
+    /// redacted. Everything else stays behind the key.
+    /// </summary>
+    public bool OpenTranscripts { get; set; }
+
     /// <summary>Synthetic accounts the stand-in issuer knows. A trailing "!" marks an account that starts locked.</summary>
     public string[] Accounts { get; set; } = ["AB1234", "CD5678!"];
 

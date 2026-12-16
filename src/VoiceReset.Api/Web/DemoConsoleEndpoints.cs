@@ -17,8 +17,10 @@ namespace VoiceReset.Api.Web;
 ///   and each stand-in mailbox. The console and every /dev route keep the key.
 /// - The inbox's data routes only read, and answer 401 where the page would redirect.
 /// - No page here handles a password: the reset form opens in a tab of its own.
-/// - The transcript pages show only what <see cref="CallTranscript"/> kept, behind the key, and
-///   are absent where no transcript is kept.
+/// - The transcript pages show only what <see cref="CallTranscript"/> kept, behind the key unless
+///   Mocks:OpenTranscripts lifts it from them alone, and are absent where no transcript is kept.
+///   They never name a session. Without the key a call is shown only once it has ended, because a
+///   line can be withheld after it was first kept.
 /// </summary>
 public static class DemoConsoleEndpoints
 {
@@ -43,9 +45,13 @@ public static class DemoConsoleEndpoints
                 : Results.Redirect(UnlockPath));
         locked.MapGet("", (HttpContext context) => Asset(context, "console.html", "text/html; charset=utf-8", PagePolicy));
         locked.MapGet("/console.js", (HttpContext context) => Asset(context, "console.js", "text/javascript; charset=utf-8", PagePolicy));
-        locked.MapGet("/transcripts", (HttpContext context) => TranscriptPage(context, transcript => TranscriptView.ListPage(transcript.Recent())));
-        locked.MapGet("/transcripts/{sessionId}", (string sessionId, HttpContext context) =>
-            TranscriptPage(context, transcript => TranscriptView.CallPage(sessionId, transcript.For(sessionId))));
+
+        var transcripts = app.MapGroup("/demo/transcripts").AddEndpointFilter(async (context, next) =>
+            context.HttpContext.RequestServices.GetRequiredService<IOptions<MockOptions>>().Value.OpenTranscripts || HasKey(context.HttpContext)
+                ? await next(context)
+                : Results.Redirect(UnlockPath));
+        transcripts.MapGet("", (HttpContext context) => TranscriptList(context));
+        transcripts.MapGet("/{reference}", (string reference, string? format, HttpContext context) => Transcript(context, reference, format));
 
         var inboxPages = app.MapGroup("/demo").AddEndpointFilter(async (context, next) =>
             InboxAllowed(context.HttpContext) ? await next(context) : Results.Redirect(UnlockPath));
@@ -110,10 +116,11 @@ public static class DemoConsoleEndpoints
 
     private static bool InboxAllowed(HttpContext context) =>
         context.RequestServices.GetRequiredService<IOptions<MockOptions>>().Value.OpenInbox
-        || context.RequestServices.GetRequiredService<DevAccess>().Allows(context.Request);
+        || HasKey(context);
 
-    /// <summary>A page of what CallTranscript holds: absent where no transcript is kept.</summary>
-    private static IResult TranscriptPage(HttpContext context, Func<CallTranscript, string> page)
+    private static bool HasKey(HttpContext context) => context.RequestServices.GetRequiredService<DevAccess>().Allows(context.Request);
+
+    private static IResult TranscriptList(HttpContext context)
     {
         if (context.RequestServices.GetService<CallTranscript>() is not { } transcript)
         {
@@ -121,8 +128,26 @@ public static class DemoConsoleEndpoints
         }
 
         SetHeaders(context, PagePolicy);
-        return Results.Content(page(transcript), "text/html; charset=utf-8");
+        return Results.Content(TranscriptView.ListPage(Shown(context, transcript), HasKey(context)), "text/html; charset=utf-8");
     }
+
+    private static IResult Transcript(HttpContext context, string reference, string? format)
+    {
+        if (context.RequestServices.GetService<CallTranscript>() is not { } transcript
+            || Shown(context, transcript).FirstOrDefault(call => TranscriptView.Reference(call) == reference) is not { } found)
+        {
+            return Results.NotFound();
+        }
+
+        SetHeaders(context, PagePolicy);
+        var lines = transcript.For(found.SessionId);
+        return format == "text"
+            ? Results.Text(TranscriptView.Text(found.SessionId, lines), "text/plain", System.Text.Encoding.UTF8)
+            : Results.Content(TranscriptView.CallPage(found, lines), "text/html; charset=utf-8");
+    }
+
+    private static IReadOnlyList<TranscriptCall> Shown(HttpContext context, CallTranscript transcript) =>
+        HasKey(context) ? transcript.Recent() : [.. transcript.Recent().Where(call => call.Ended)];
 
     private static IResult UnlockPage(HttpContext context, bool refused)
     {
