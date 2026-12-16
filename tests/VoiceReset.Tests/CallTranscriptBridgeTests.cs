@@ -122,7 +122,7 @@ public sealed class CallTranscriptBridgeTests : IAsyncLifetime
 
         await UntilAsync(() => _transcript.For(_sessionId).Count(line => line.Speaker == CallTranscript.Caller) == 2);
         var caller = _transcript.For(_sessionId).Where(line => line.Speaker == CallTranscript.Caller).Select(line => line.Text).ToArray();
-        Assert.Equal(["yes I have it", TranscriptRedactor.AfterLink], caller);
+        Assert.Equal([TranscriptRedactor.CodeGiven, TranscriptRedactor.AfterLink], caller);
     }
 
     [Fact]
@@ -140,6 +140,76 @@ public sealed class CallTranscriptBridgeTests : IAsyncLifetime
         Assert.StartsWith("The call ended (", _transcript.For(_sessionId)[^1].Text);
         Assert.NotEmpty(_log.Lines);
         Assert.DoesNotContain(_log.Lines, line => line.Contains("purple", StringComparison.OrdinalIgnoreCase) || line.Contains("heron", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The model's text runs ahead of its audio, so a read-back is stopped before it is heard.</summary>
+    [Fact]
+    public async Task An_agent_that_starts_to_say_the_identifier_back_is_cut_off_and_told_to_go_on_without_it()
+    {
+        await FinishGreetingAsync();
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio.delta","delta":"AAAA"}""");
+        Assert.Equal("AudioData", await NextKindToCallerAsync());
+
+        foreach (var piece in new[] { "I heard", " A", ",", " B", ",", " 1", ",", " 2" })
+        {
+            await SendAsync(_model, """{"type":"response.audio_transcript.delta","delta":"PIECE"}""".Replace("PIECE", piece));
+        }
+
+        (await NextFromBridgeAsync("response.cancel")).Dispose();
+        Assert.Equal("StopAudio", await NextKindToCallerAsync());
+
+        // Audio already on its way for that answer is dropped; the next answer's is not.
+        await SendAsync(_model, """{"type":"response.audio.delta","delta":"BBBB"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.done","transcript":"I heard A, B, 1, 2, 3, 4. Is that right?"}""");
+        await SendAsync(_model, """{"type":"response.done","response":{"status":"cancelled"}}""");
+        using var again = await NextFromBridgeAsync("response.create");
+        Assert.Contains("stopped", again.RootElement.GetProperty("response").GetProperty("instructions").GetString());
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio.delta","delta":"CCCC"}""");
+        Assert.Equal("AudioData:CCCC", await NextKindToCallerAsync(withData: true));
+        Assert.Contains(_transcript.For(_sessionId), line => line.Text == AgentPrompt.StoppedNote);
+        Assert.DoesNotContain(_transcript.For(_sessionId), line => line.Text.StartsWith("I heard", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_ticket_reference_is_not_cut_off_once_the_request_is_closed()
+    {
+        await FinishGreetingAsync();
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        await CallToolAsync("c2", "cancel_recovery", "{}");
+
+        await SendAsync(_model, """{"type":"response.created"}""");
+        await SendAsync(_model, """{"type":"response.audio_transcript.delta","delta":"Your ticket is T, K, T, dash, 1, 0, 0, 1."}""");
+        await SendAsync(_model, """{"type":"response.audio.delta","delta":"DDDD"}""");
+
+        Assert.Equal("AudioData:DDDD", await NextKindToCallerAsync(withData: true));
+    }
+
+    [Fact]
+    public async Task The_callers_line_that_gave_each_value_is_replaced_whole()
+    {
+        await FinishGreetingAsync();
+        await SendAsync(_model, """{"type":"input_audio_buffer.speech_stopped","item_id":"i1"}""");
+        await SendAsync(_model, """{"type":"conversation.item.input_audio_transcription.completed","item_id":"i1","transcript":"hey bee twelve thirty"}""");
+        await CallToolAsync("c1", "start_recovery", """{\"account_identifier\":\"AB1234\"}""");
+        await SendAsync(_model, """{"type":"input_audio_buffer.speech_stopped","item_id":"i2"}""");
+        await CallToolAsync("c2", "submit_verification_code", """{\"code\":\"CODE\"}""".Replace("CODE", _h.CodeFor(Harness.Account)));
+        await SendAsync(_model, """{"type":"conversation.item.input_audio_transcription.completed","item_id":"i2","transcript":"for to won"}""");
+
+        await UntilAsync(() => _transcript.For(_sessionId).Count(line => line.Speaker == CallTranscript.Caller) == 2);
+        var caller = _transcript.For(_sessionId).Where(line => line.Speaker == CallTranscript.Caller).Select(line => line.Text);
+        Assert.Equal([TranscriptRedactor.IdentifierGiven, TranscriptRedactor.CodeGiven], caller);
+    }
+
+    private async Task<string> NextKindToCallerAsync(bool withData = false)
+    {
+        using var timeout = new CancellationTokenSource(Patience);
+        var chunk = new byte[8192];
+        var result = await _acs.ReceiveAsync(chunk, timeout.Token);
+        using var message = JsonDocument.Parse(chunk.AsMemory(0, result.Count));
+        var kind = message.RootElement.GetProperty("Kind").GetString()!;
+        return withData ? kind + ":" + message.RootElement.GetProperty("AudioData").GetProperty("Data").GetString() : kind;
     }
 
     private async Task FinishGreetingAsync()

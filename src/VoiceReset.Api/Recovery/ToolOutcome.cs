@@ -10,12 +10,6 @@ public sealed record ToolOutcome(string Status, string Guidance, bool EndCall = 
         "need_identifier",
         "You did not get a usable account identifier. Ask the caller to say it again, one character at a time, or to key it in and press pound. Nothing was started.");
 
-    /// <summary>The model said the caller has not confirmed the identifier it heard. Nothing was started.</summary>
-    public static readonly ToolOutcome ConfirmIdentifier = new(
-        "confirm_identifier",
-        "Nothing was started. Read the identifier back to the caller one character at a time and ask if it is right. "
-        + "When they say yes, call start_recovery again with caller_confirmed true. If they say no, ask them to say each letter with a word or to use the keypad.");
-
     public static ToolOutcome CodeSent(int codeLength) => new(
         "code_sent",
         $"Say: if that account can be recovered this way, a {codeLength}-digit verification code is on its way to the account's registered inbox. "

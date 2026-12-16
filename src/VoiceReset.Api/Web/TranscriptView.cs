@@ -13,14 +13,23 @@ namespace VoiceReset.Api.Web;
 public static class TranscriptView
 {
     public const string Redaction =
-        "Redacted before it was kept: figures, anything spelled out a character at a time, email addresses and links are removed. "
+        "Redacted before it was kept: the account identifier and the verification code, with every figure, anything spelled out a character at a time, email addresses and links. "
         + "A caller's line that mentions a password, or that the agent took for one, is not kept, and nothing a caller says is written down once the reset link has been sent. "
-        + "This is pattern matching on what the speech service heard, not a guarantee. Held in memory only: a restart clears it.";
+        + "This is pattern matching on what the speech service heard, not a guarantee.";
+
+    private const string InMemory = " Held in memory here: a restart clears it.";
+
+    /// <summary>When the call started and the end of its id: enough to find it, not enough to name its session.</summary>
+    public static string FileName(string sessionId, DateTimeOffset startedAt) =>
+        startedAt.UtcDateTime.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + "Z_" + Tail(sessionId) + ".txt";
+
+    private static string Tail(string sessionId) =>
+        string.Concat(sessionId.Where(char.IsAsciiLetterOrDigit)) is var id && id.Length > 6 ? id[^6..] : id;
 
     public static string Text(string sessionId, IReadOnlyList<TranscriptLine> lines)
     {
         var text = new StringBuilder()
-            .Append("Redacted transcript of call ").AppendLine(sessionId)
+            .Append("Redacted transcript of the call ending ").AppendLine(Tail(sessionId))
             .AppendLine(Redaction)
             .AppendLine();
         if (lines.Count == 0)
@@ -94,7 +103,7 @@ public static class TranscriptView
         + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
         + "<title>Voice password reset: " + title + "</title><link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"/demo/console.css\"></head>"
         + "<body><header class=\"top\"><div class=\"title\"><h1>Voice password reset <span>" + title + "</span></h1>"
-        + "<p class=\"lede\">" + Encode(Redaction) + "</p></div></header><main class=\"page\">" + body + "</main></body></html>";
+        + "<p class=\"lede\">" + Encode(Redaction + InMemory) + "</p></div></header><main class=\"page\">" + body + "</main></body></html>";
 
     private static string Who(string speaker) => speaker switch
     {

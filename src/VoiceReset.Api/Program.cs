@@ -54,7 +54,9 @@ var voice = builder.Services.AddVoice(builder.Configuration);
 // A call's redacted transcript is read through the dev routes, so it is kept only where they are.
 if (devRoutes && voice.Transcript)
 {
-    builder.Services.AddSingleton<CallTranscript>();
+    var folder = string.IsNullOrWhiteSpace(voice.TranscriptFolder) ? null : Path.GetFullPath(voice.TranscriptFolder, builder.Environment.ContentRootPath);
+    builder.Services.AddSingleton(services => new CallTranscript(
+        services.GetRequiredService<TimeProvider>(), folder, services.GetRequiredService<ILogger<CallTranscript>>()));
 }
 
 builder.Services.AddRateLimiter(limiter =>

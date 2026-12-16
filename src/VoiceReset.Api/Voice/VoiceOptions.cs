@@ -61,6 +61,12 @@ public sealed class VoiceOptions
     /// </summary>
     public bool Transcript { get; set; } = true;
 
+    /// <summary>
+    /// Where each call's redacted transcript is written as a text file when the call ends. Relative to
+    /// the content root. Empty writes none. It has an effect only where a transcript is kept.
+    /// </summary>
+    public string? TranscriptFolder { get; set; }
+
     /// <summary>What the speech service transcribes the caller with. Asked for only when a transcript is kept.</summary>
     public string TranscriptionModel { get; set; } = "azure-speech";
 

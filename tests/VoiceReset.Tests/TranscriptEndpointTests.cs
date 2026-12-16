@@ -84,6 +84,9 @@ public sealed class TranscriptEndpointTests : IDisposable
         var listed = Assert.Single(calls.GetProperty("calls").EnumerateArray());
         Assert.Equal(sessionId, listed.GetProperty("sessionId").GetString());
         Assert.Equal(3, listed.GetProperty("lines").GetInt32());
+        Assert.False(listed.GetProperty("ended").GetBoolean());
+        Assert.EndsWith("_" + sessionId[^6..] + ".txt", listed.GetProperty("file").GetString());
+        Assert.DoesNotContain(sessionId, plain);
     }
 
     [Fact]

@@ -80,6 +80,9 @@ public sealed class CallBridgeFactory(
 /// - Audio is passed through and never stored. What was said is never logged.
 /// - Without a <see cref="CallTranscript"/> no transcription of the caller is asked for and nothing
 ///   said is kept. With one, each side's words go to it and nowhere else, and it redacts them.
+/// - The agent does not say the caller's account identifier or verification code: the model's words
+///   are read as they arrive, ahead of their audio, and an answer that starts to spell one out is
+///   cancelled and what is left of it dropped (<see cref="SpokenValueGuard"/>).
 /// - The bridge holds no authority: a tool call is handed to <see cref="ToolDispatcher"/> with the
 ///   session id of this connection, and what comes back is all the model is told.
 /// - However the bridge ends, the call is hung up and the recovery session is told the call ended.
@@ -104,6 +107,8 @@ public sealed partial class CallBridge(
     // The lengths the backend accepts for an identifier; a pause submits nothing shorter.
     private const int MinKeyedIdentifier = 3;
     private const int MaxKeyedIdentifier = 64;
+    // After this many answers cut off on one call the model is not asked again: the silence prompts carry on.
+    private const int MaxStops = 3;
     private static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ClosingBackstop = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan HangUpMargin = TimeSpan.FromSeconds(1);
@@ -150,6 +155,13 @@ public sealed partial class CallBridge(
     private (int Index, bool Spoke) _lastEnded;
     private DateTimeOffset _lastResponseEndedAt;
 
+    // What the caller has given on this call, held so the agent can be stopped from saying it. Never
+    // logged or stored. What the current answer has said so far, and whether it was cut off.
+    private readonly HashSet<string> _given = new(StringComparer.Ordinal);
+    private readonly StringBuilder _saying = new();
+    private bool _cutOff;
+    private int _stops;
+
     // When the bridge began saying goodbye itself, because the call was due to end and nobody had.
     private DateTimeOffset? _farewellAt;
 
@@ -192,7 +204,7 @@ public sealed partial class CallBridge(
         {
             await stop.CancelAsync();
             await FinishAsync();
-            transcript?.Note(sessionId, $"The call ended ({_endedBy ?? "request aborted"}).");
+            transcript?.CallEnded(sessionId, _endedBy ?? "request aborted");
             log.LogInformation(
                 "Session {SessionId}: bridge ended ({Reason}); caller audio messages {CallerAudio}, agent audio {AgentAudio:F1} s, goodbyes {Goodbyes}",
                 sessionId, _endedBy ?? "request aborted", Interlocked.Read(ref _callerAudioMessages), _agentAudioSeconds, _goodbyes);
@@ -391,6 +403,7 @@ public sealed partial class CallBridge(
         {
             try
             {
+                RememberGiven(SpokenInput.NormalizeIdentifier(identifier) ?? code);
                 var outcome = identifier is not null
                     ? await orchestrator.StartRecoveryAsync(sessionId, identifier, ct)
                     : await orchestrator.SubmitCodeAsync(sessionId, code, ct);
@@ -434,6 +447,13 @@ public sealed partial class CallBridge(
             var root = message.RootElement;
             switch (Text(root, "type"))
             {
+                case "response.audio.delta" when CutOff():
+                    break; // audio of an answer the caller must not hear the rest of
+
+                case "response.audio_transcript.delta" when Text(root, "delta") is { Length: > 0 } piece:
+                    await StopIfSpellingAsync(piece, ct);
+                    break;
+
                 case "response.audio.delta" when Text(root, "delta") is { Length: > 0 } base64 && Base64.IsValid(base64):
                     await SendCallerAsync($$"""{"Kind":"AudioData","AudioData":{"Data":"{{base64}}"},"StopAudio":null}""", ct);
                     lock (_sync)
@@ -507,6 +527,8 @@ public sealed partial class CallBridge(
                         _responseActive = true;
                         _unconfirmedRequest = null;
                         _goodbyeInResponse = _spokeInResponse = false;
+                        _cutOff = false;
+                        _saying.Clear();
                     }
 
                     break;
@@ -515,7 +537,12 @@ public sealed partial class CallBridge(
                     // Read for one word. Kept only in the transcript, where there is one, and never logged.
                     if (Text(root, "transcript") is { Length: > 0 } said)
                     {
-                        transcript?.AgentSaid(sessionId, said);
+                        if (!CutOff())
+                        {
+                            // The caller did not hear an answer that was cut off; the note in its place says so.
+                            transcript?.AgentSaid(sessionId, said);
+                        }
+
                         var times = SaysGoodbye().Count(said);
                         lock (_sync)
                         {
@@ -577,6 +604,52 @@ public sealed partial class CallBridge(
         }
     }
 
+    private bool CutOff()
+    {
+        lock (_sync)
+        {
+            return _cutOff;
+        }
+    }
+
+    private void RememberGiven(string? value)
+    {
+        if (value is { Length: > 2 })
+        {
+            lock (_sync)
+            {
+                _given.Add(value);
+            }
+        }
+    }
+
+    /// <summary>Cuts the agent off when its answer so far spells out an identifier or a code, and asks it to go on without it.</summary>
+    private async Task StopIfSpellingAsync(string piece, CancellationToken ct)
+    {
+        bool ask;
+        lock (_sync)
+        {
+            _saying.Append(piece);
+            if (_cutOff || !SpokenValueGuard.Breaks(_saying.ToString(), _given, _state.IsTerminal()))
+            {
+                return;
+            }
+
+            _cutOff = true;
+            _playbackEndsAt = time.GetUtcNow();
+            ask = ++_stops <= MaxStops;
+        }
+
+        log.LogWarning("Session {SessionId}: the agent began to say a value the caller gave and was cut off", sessionId);
+        transcript?.Note(sessionId, AgentPrompt.StoppedNote);
+        await SendCallerAsync("""{"Kind":"StopAudio","AudioData":null,"StopAudio":{}}""", ct);
+        await SendVoiceAsync("""{"type":"response.cancel"}""", ct);
+        if (ask)
+        {
+            await RequestResponseAsync(InstructedResponse(AgentPrompt.Stopped), ct);
+        }
+    }
+
     private void RememberFunctionName(JsonElement root)
     {
         var item = Child(root, "item");
@@ -628,6 +701,18 @@ public sealed partial class CallBridge(
             catch (JsonException)
             {
             }
+        }
+
+        switch (name)
+        {
+            case "start_recovery":
+                RememberGiven(SpokenInput.NormalizeIdentifier(ToolDispatcher.Text(arguments, "account_identifier")));
+                transcript?.CallerGave(sessionId, TranscriptRedactor.IdentifierGiven);
+                break;
+            case "submit_verification_code":
+                RememberGiven(SpokenInput.ExtractDigits(ToolDispatcher.Text(arguments, "code")));
+                transcript?.CallerGave(sessionId, TranscriptRedactor.CodeGiven);
+                break;
         }
 
         ToolOutcome outcome;

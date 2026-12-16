@@ -301,6 +301,7 @@ backed by Key Vault references. Nested names use `__` in environment variables.
 | `Voice__MaxCallSeconds`, `Voice__KeypadIdleSeconds` | Longest a call may last (default 1500), and the keypad pause (default 5): it ends a keyed identifier, and discards a partly keyed code. |
 | `Voice__ClosingAnswerSeconds` | How long a closed call may stay quiet with no goodbye (default 8) before the agent is told once to say it. Quiet for as long again, the call is ended. Whenever a call is due to end and nobody has said goodbye, the service says a fixed one itself first, and gives it the same number of seconds to play. |
 | `Voice__Transcript` | Keep a redacted transcript of each call in memory (default `true`). It has an effect only where the dev routes exist; `false` keeps nothing and asks the speech service for no transcription of the caller. |
+| `Voice__TranscriptFolder` | Where each call's redacted transcript is written as a text file when the call ends; relative to the content root. Empty (the default) writes none. Development sets it to `docs/transcripts`. |
 | `Voice__TranscriptionModel`, `Voice__TranscriptionLanguage` | What the caller is transcribed with when a transcript is kept (default `azure-speech`, `en-US`). |
 | `Recovery__CodeLength`, `Recovery__LinkLifetime`, `Recovery__LinkGrace`, `Recovery__UnconfirmedAfter` | Code size and link timing. The issuer owns real expiry. |
 | `Recovery__ServiceTimeout`, `Recovery__ServiceRetries` | Deadline and retries for calls to the enterprise services. A retry reuses the idempotency key. |
@@ -429,11 +430,16 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 - **What is stored.** The session row holds the spoken account identifier, the issuer's recovery handle,
   state and timestamps. No code, token, password, caller number or audio is stored, and nothing that was said
   is logged. Log lines carry the session id and status words only.
-- **The code is never spoken back.** The agent is told, in its standing rules, in the code tool's description
-  and in every result that concerns a code, never to say the code or any digit of it: not to confirm it, and
-  not if asked. It says "Thank you, checking that now" and submits; the backend does the checking. This is an
-  instruction to a model, not a control: a model that ignored it would be speaking a code the caller had just
-  said on the same line. The transcript below is how to see whether it held on a given call.
+- **The identifier and the code are never spoken back.** The agent is told never to say the account identifier
+  or the verification code, or any character of either: not to confirm it, and not if asked. It says "Thank you,
+  checking that now" and submits. If it is unsure of what it heard it asks for the value again, each letter with
+  a word, or for the keypad. The service also enforces it: the model's words arrive ahead of their audio, so
+  `CallBridge` reads them and, when an answer starts to spell out three or more letters or digits, cancels the
+  answer, drops its audio and asks the model to go on without the value. Once a request is closed the agent reads
+  out a ticket reference, so from then on only a value given on that call is refused. An identifier that is an
+  ordinary word is recognised only after the caller has given it. The cost of not reading an identifier back is
+  that a misheard one is found only when no code arrives; the caller then gives it again, within the three codes
+  a call may ask for.
 - **Call transcript.** Where the dev routes exist, and unless `Voice__Transcript=false`, each call's words are
   kept in memory, redacted on the way in, and read behind the dev key at `/demo/transcripts` (pages) or
   `/dev/transcripts` and `/dev/calls/{sessionId}/transcript` (JSON, or `?format=text`). Without the dev routes
@@ -446,7 +452,13 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
   - From the moment a reset link is sent, nothing the caller says is written down: that is when a caller has
     a new password in mind.
   - It also notes each tool call's name and status and each keypad entry, never the keys.
-  - It is never logged or written to disk, is bounded (50 calls, 400 lines a call), and a restart clears it.
+  - The caller's line that gave the identifier or the code is replaced whole, so a spelling the patterns do not
+    know is not kept.
+  - It is never logged. Memory is bounded (50 calls, 400 lines a call) and a restart clears it. With
+    `Voice__TranscriptFolder` set, each call that ends also leaves the same redacted text as one file. A hosted
+    service has no copy of the repository to write to: `scripts/save-transcripts.ps1` reads its finished calls
+    through the dev key and writes the same files to `docs/transcripts`. The repository is public, so read a
+    file before committing it.
   - It is pattern matching on what the speech service heard, not a guarantee. A password said in ordinary
     words, with no warning from the agent, would be kept as ordinary words. A password typed in the browser
     never reaches it: the form shares no path with the call.
@@ -614,3 +626,5 @@ caller's browser --HTTPS--> [ reset form endpoint ] ----+ complete(token, passwo
 | 2026-12-14 | `docs/RUN-IT-YOURSELF.md` levels 1 and 2, from a fresh clone of `8ee5a3f` on a second folder of the author's machine: `dotnet test`, a Development run, `scripts/try-it.ps1 -Auto`, `assess.ps1 -Run probe,journey`; then `docker build`, `docker run` with a volume and a dev key, `assess.ps1 -Run journey`, and a container restart | 459 tests passed. The journey ended `Resolved` from the receipt. Against the local run 48 checks passed and 1 was skipped (the dev routes are open in Development). The image reported the clone's commit; `/dev` answered 401 without the key; 32 journey checks passed; a session started before the restart was still known after it. Level 3's commands were not rerun. Found on the way: `assess.ps1` needs a submission file a clone does not have, so it now says so, and the guide passes the template. |
 | 2026-12-15 | `dotnet test` after two changes: the agent is told never to say the verification code or any digit of it, and a redacted transcript of each call is kept in memory behind the dev key | 520 passed, 0 failed. The 61 new tests were seen to fail first: 1 on the agent's wording, 44 on redaction and the store, 6 on the bridge, 10 on the routes and pages over HTTP. |
 | 2026-12-15 | Local run of that build against the demo's voice service; `scripts/assess.ps1 -Run calls -Call happy,half-code,two-wrong,password` by a synthesized caller over the dev audio socket, then each call's transcript read at `/dev/calls/{id}/transcript` | All checks passed. Voice Live accepted `input_audio_transcription` with `azure-speech` and `en-US`; caller lines arrived and took their place before the agent's answer. On no call did the agent say a digit of the code: after a full code it went straight to the result, after half a code it asked for the whole code again. No kept line held a figure; the identifier, code and ticket reference each read `[redacted]`. Two things were found and fixed on the way: the agent at first announced its own rule ("I won't say any digit of the code myself"), so the rule is now marked as not to be spoken; and a caller line "change it to winter…" kept its word, so a line that dictates a value, and the line the agent warns about, are now dropped. The rerun showed both caller lines as `[not kept]`. Nothing said appeared in the service log. Not yet run on the hosted demo or on a real phone call. |
+| 2026-12-15 | `dotnet test` after three changes: the agent no longer reads the account identifier back, the bridge cuts off an answer that spells out an identifier or a code, and each call's redacted transcript is written as a file | 556 passed, 0 failed. The new tests were seen to fail first. |
+| 2026-12-15 | Local run of that build against the demo's voice service, eight calls by a synthesized caller over the dev audio socket; then two calls on a throwaway copy told to read the identifier back | On the eight calls the agent said neither value, though asked to seven times: it refused and asked for it again. The whole journey ended `Resolved`; two wrong codes ended `Escalated`. One file was written for each call, with the caller's line that gave each value replaced whole, and `save-transcripts.ps1` saved identical ones. On the throwaway copy the model began to read the identifier back on both calls and the bridge cut it off both times; the call went on and the code was sent. Not yet run on a real phone call. |

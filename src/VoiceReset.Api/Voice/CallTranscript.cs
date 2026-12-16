@@ -1,26 +1,33 @@
+using VoiceReset.Api.Web;
+
 namespace VoiceReset.Api.Voice;
 
 public sealed record TranscriptLine(DateTimeOffset At, string Speaker, string Text);
 
-public sealed record TranscriptCall(string SessionId, DateTimeOffset StartedAt, int Lines);
+public sealed record TranscriptCall(string SessionId, DateTimeOffset StartedAt, int Lines, bool Ended, string File);
 
 /// <summary>
-/// What was said on recent calls, redacted before it is kept, for the dev call view.
+/// What was said on recent calls, redacted before it is kept, for the dev call view and, where a
+/// folder is configured, one text file for each call that ended.
 ///
 /// Contract:
 /// - Nothing spoken is kept as it was heard: every line of speech goes through
 ///   <see cref="TranscriptRedactor"/> on its way in. There is no way to add one that skips it.
 /// - From the moment a reset link is sent, a caller's speech is not written down at all: that is
 ///   when a caller has a new password in mind.
+/// - The caller's line that gave an account identifier or a verification code is replaced whole,
+///   whenever its words arrive.
 /// - When the agent warns against saying a password, the caller's line it was answering is not
 ///   kept, whenever that line's words arrive.
 /// - A note is this service's own words: a fixed phrase, a tool's name, a status word. Never
 ///   text from a caller, a model or another system.
-/// - Held in memory only, bounded per call and across calls, never logged, gone on restart. It
+/// - Held in memory, bounded per call and across calls, never logged, gone on restart. A file holds
+///   the same redacted lines and neither names nor contains the whole session id. One that cannot
+///   be written costs the file and nothing else. It
 ///   is registered only where the dev routes exist and Voice:Transcript is on; without it the
 ///   bridge asks the speech service for no transcription of the caller.
 /// </summary>
-public sealed class CallTranscript(TimeProvider time)
+public sealed class CallTranscript(TimeProvider time, string? folder = null, ILogger<CallTranscript>? log = null)
 {
     public const string Agent = "agent";
     public const string Caller = "caller";
@@ -32,6 +39,7 @@ public sealed class CallTranscript(TimeProvider time)
     private readonly object _sync = new();
     private readonly Dictionary<string, List<Entry>> _calls = [];
     private readonly Queue<string> _order = new();
+    private readonly HashSet<string> _ended = [];
 
     public void AgentSaid(string sessionId, string said)
     {
@@ -51,6 +59,45 @@ public sealed class CallTranscript(TimeProvider time)
 
     public void CallerNotMadeOut(string sessionId, string? itemId) => Fill(sessionId, itemId, TranscriptRedactor.NotMadeOut);
 
+    /// <summary>The caller's latest line held a value that must not be kept: it becomes <paramref name="given"/>, now or when its words arrive.</summary>
+    public void CallerGave(string sessionId, string given)
+    {
+        lock (_sync)
+        {
+            if (_calls.TryGetValue(sessionId, out var entries) && entries.FindLast(entry => entry.Speaker == Caller) is { } line)
+            {
+                Withhold(line, given);
+            }
+        }
+    }
+
+    /// <summary>Notes why the call ended and writes its file, where there is a folder for them.</summary>
+    public void CallEnded(string sessionId, string reason)
+    {
+        Note(sessionId, $"The call ended ({reason}).");
+        IReadOnlyList<TranscriptLine> lines;
+        lock (_sync)
+        {
+            _ended.Add(sessionId);
+            lines = For(sessionId);
+        }
+
+        if (string.IsNullOrWhiteSpace(folder) || lines.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, TranscriptView.FileName(sessionId, lines[0].At)), TranscriptView.Text(sessionId, lines));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            log?.LogWarning("Session {SessionId}: transcript file not written ({Error})", sessionId, ex.GetType().Name);
+        }
+    }
+
     public void Note(string sessionId, string text) => Add(sessionId, Service, text, null);
 
     /// <summary>The lines of one call, oldest first. A caller turn whose words never arrived has none.</summary>
@@ -69,7 +116,7 @@ public sealed class CallTranscript(TimeProvider time)
     {
         lock (_sync)
         {
-            return [.. _order.Reverse().Select(id => new TranscriptCall(id, _calls[id][0].At, _calls[id].Count(entry => entry.Text is not null)))];
+            return [.. _order.Reverse().Select(id => new TranscriptCall(id, _calls[id][0].At, _calls[id].Count(entry => entry.Text is not null), _ended.Contains(id), TranscriptView.FileName(id, _calls[id][0].At)))];
         }
     }
 
@@ -81,7 +128,7 @@ public sealed class CallTranscript(TimeProvider time)
                 && _calls.TryGetValue(sessionId, out var entries)
                 && entries.Find(entry => entry.ItemId == itemId && entry.Text is null) is { } place)
             {
-                place.Text = place.Withheld ? TranscriptRedactor.PasswordMentioned : Bounded(text);
+                place.Text = place.WithheldAs ?? Bounded(text);
                 return;
             }
         }
@@ -96,10 +143,15 @@ public sealed class CallTranscript(TimeProvider time)
         {
             if (_calls.TryGetValue(sessionId, out var entries) && entries.FindLast(entry => entry.Speaker != Service) is { Speaker: Caller } line)
             {
-                line.Withheld = true;
-                line.Text = line.Text is null ? null : TranscriptRedactor.PasswordMentioned;
+                Withhold(line, TranscriptRedactor.PasswordMentioned);
             }
         }
+    }
+
+    private static void Withhold(Entry line, string mark)
+    {
+        line.WithheldAs = mark;
+        line.Text = line.Text is null ? null : mark;
     }
 
     private void Add(string sessionId, string speaker, string? text, string? itemId)
@@ -117,7 +169,9 @@ public sealed class CallTranscript(TimeProvider time)
                 _order.Enqueue(sessionId);
                 while (_order.Count > MaxCalls)
                 {
-                    _calls.Remove(_order.Dequeue());
+                    var oldest = _order.Dequeue();
+                    _calls.Remove(oldest);
+                    _ended.Remove(oldest);
                 }
             }
 
@@ -140,6 +194,6 @@ public sealed class CallTranscript(TimeProvider time)
 
         public string? Text { get; set; }
 
-        public bool Withheld { get; set; }
+        public string? WithheldAs { get; set; }
     }
 }

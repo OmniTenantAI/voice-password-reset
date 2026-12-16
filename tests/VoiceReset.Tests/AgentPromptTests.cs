@@ -33,33 +33,37 @@ public sealed class AgentPromptTests
     }
 
     [Fact]
-    public void A_rejected_read_back_is_not_guessed_again_but_spelled_with_words_or_keyed()
+    public void The_identifier_is_never_said_back_to_the_caller()
     {
         var instructions = AgentPrompt.Instructions(6);
-
-        Assert.Contains("do not guess a similar-sounding letter", instructions);
-        Assert.Contains("C as in Charlie", instructions);
-        Assert.Contains("take the first letter of the word", instructions);
-        Assert.Contains("After two wrong read-backs", instructions);
-        Assert.Contains("However the identifier was said, never call start_recovery before", instructions);
-    }
-
-    [Fact]
-    public void Starting_a_recovery_makes_the_model_state_whether_the_caller_confirmed_the_read_back()
-    {
+        var rules = instructions[instructions.IndexOf("# Rules you must never break", StringComparison.Ordinal)..];
         var tool = ToolDispatcher.Tools.Single(t => t.Name == "start_recovery");
         var schema = System.Text.Json.JsonSerializer.Serialize(tool.Parameters);
 
-        Assert.Contains("caller_confirmed", schema);
-        Assert.Contains("\"required\":[\"account_identifier\",\"caller_confirmed\"]", schema);
+        Assert.Contains("Never say the account identifier or any character of it", rules);
+        Assert.Contains("Never say any character of the identifier", tool.Description);
+        Assert.Contains("do not say any character of it", AgentPrompt.KeyedIdentifier);
+        Assert.DoesNotContain("read it back one character", instructions);
+        Assert.DoesNotContain("read-back", instructions);
+        Assert.DoesNotContain("confirmed", tool.Description + schema);
+        Assert.Contains("\"required\":[\"account_identifier\"]", schema);
+    }
+
+    /// <summary>With no read-back, a misheard identifier shows up as a code that never arrives.</summary>
+    [Fact]
+    public void An_unclear_identifier_or_a_code_that_never_came_is_asked_for_again_without_saying_what_was_heard()
+    {
+        var instructions = AgentPrompt.Instructions(6);
+
+        Assert.Contains("say each letter with a word", instructions);
+        Assert.Contains("take the first letter of the word", instructions);
+        Assert.Contains("Do not say what you heard", instructions);
+        Assert.Contains("If the caller says no code has arrived", instructions);
     }
 
     [Fact]
-    public void A_keyed_identifier_is_not_read_back_or_started_twice()
-    {
-        Assert.Contains("do not read it back", AgentPrompt.KeyedIdentifier);
+    public void A_keyed_identifier_is_not_started_twice() =>
         Assert.Contains("do not call start_recovery", AgentPrompt.KeyedIdentifier);
-    }
 
     [Fact]
     public void The_code_tool_asks_for_one_complete_reading()

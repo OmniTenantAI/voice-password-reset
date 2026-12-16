@@ -42,6 +42,10 @@ public sealed class CallTranscriptTests
     [InlineData("It's A-B-1-2-3-4.", "It's [redacted].")]
     [InlineData("C as in Charlie, D as in Delta, 5, 6, 7, 8", "[redacted]")]
     [InlineData("B for bravo then nine nine", "[redacted] then [redacted]")]
+    [InlineData("AB 1234", "[redacted]")]
+    [InlineData("It is AB.", "It is [redacted].")]
+    [InlineData("Alpha Bravo one two three four", "[redacted]")]
+    [InlineData("alpha, bravo, 12, 34", "[redacted]")]
     [InlineData("Your ticket reference is T K T dash 1 0 4 2.", "Your ticket reference is [redacted].")]
     [InlineData("Your ticket reference is TKT-1042.", "Your ticket reference is [redacted].")]
     public void An_identifier_or_a_reference_spelled_out_is_redacted(string said, string kept) =>
@@ -62,6 +66,8 @@ public sealed class CallTranscriptTests
     [InlineData("Yes, I can open a browser now.")]
     [InlineData("Thank you, checking that now.")]
     [InlineData("I am a new caller and I need help.")]
+    [InlineData("You've reached the IT help desk password reset line.")]
+    [InlineData("OK, Mike here, I am at the hotel.")]
     public void Ordinary_speech_is_kept_as_it_was_said(string said) =>
         Assert.Equal(said, TranscriptRedactor.Redact(said));
 
@@ -157,6 +163,101 @@ public sealed class CallTranscriptTests
         transcript.AgentSaid(Session, "Thank you, checking that now.");
 
         Assert.Equal("yes I am ready", transcript.For(Session)[1].Text);
+    }
+
+    /// <summary>
+    /// The line that gave a value goes whole, so a way of saying it no pattern knows ("see bee") is not kept.
+    /// It is the caller's latest line, whether its words have arrived yet or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_line_that_gave_the_identifier_or_the_code_is_replaced_whole(bool wordsArriveLate)
+    {
+        var transcript = new CallTranscript(_time);
+
+        foreach (var (item, heard, given) in new[] { ("i1", "it is see dee fifty six", TranscriptRedactor.IdentifierGiven), ("i2", "for to seven won", TranscriptRedactor.CodeGiven) })
+        {
+            transcript.CallerSpoke(Session, item);
+            transcript.AgentSaid(Session, "Thank you, checking that now.");
+            if (wordsArriveLate)
+            {
+                transcript.CallerGave(Session, given);
+                transcript.CallerSaid(Session, item, heard, linkSent: false);
+            }
+            else
+            {
+                transcript.CallerSaid(Session, item, heard, linkSent: false);
+                transcript.CallerGave(Session, given);
+            }
+        }
+
+        var caller = transcript.For(Session).Where(line => line.Speaker == CallTranscript.Caller).Select(line => line.Text);
+        Assert.Equal([TranscriptRedactor.IdentifierGiven, TranscriptRedactor.CodeGiven], caller);
+    }
+
+    [Fact]
+    public void A_value_given_when_the_caller_has_not_spoken_changes_nothing()
+    {
+        var transcript = new CallTranscript(_time);
+
+        transcript.AgentSaid(Session, "Hello.");
+        transcript.CallerGave(Session, TranscriptRedactor.CodeGiven);
+
+        Assert.Equal("Hello.", Assert.Single(transcript.For(Session)).Text);
+    }
+
+    [Fact]
+    public void A_call_that_ended_is_written_to_the_folder_redacted_and_named_without_its_full_id()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "voicereset-transcripts-" + Guid.NewGuid().ToString("N"));
+        const string id = "0123456789abcdef0123456789abcdef";
+        try
+        {
+            var transcript = new CallTranscript(_time, folder);
+            transcript.AgentSaid(id, "Please say your account identifier.");
+            transcript.CallerSaid(id, null, "A B 1 2 3 4", linkSent: false);
+            Assert.False(Directory.Exists(folder));
+            Assert.False(Assert.Single(transcript.Recent()).Ended);
+
+            transcript.CallEnded(id, "caller audio closed");
+
+            var file = Assert.Single(Directory.GetFiles(folder));
+            var text = File.ReadAllText(file);
+            Assert.Equal("2026-12-15_09-00-00Z_abcdef.txt", Path.GetFileName(file));
+            Assert.Contains("Please say your account identifier.", text);
+            Assert.Contains("[redacted]", text);
+            Assert.Contains("The call ended (caller audio closed).", text);
+            Assert.DoesNotContain("A B 1", text);
+            Assert.DoesNotContain(id, text);
+            Assert.True(Assert.Single(transcript.Recent()).Ended);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_written_costs_the_file_and_nothing_else()
+    {
+        var notAFolder = Path.GetTempFileName();
+        try
+        {
+            var transcript = new CallTranscript(_time, notAFolder);
+            transcript.AgentSaid(Session, "Hello.");
+
+            transcript.CallEnded(Session, "hang-up due");
+
+            Assert.Equal(2, transcript.For(Session).Count);
+        }
+        finally
+        {
+            File.Delete(notAFolder);
+        }
     }
 
     [Fact]

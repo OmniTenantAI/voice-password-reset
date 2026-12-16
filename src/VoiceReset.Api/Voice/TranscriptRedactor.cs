@@ -9,8 +9,10 @@ namespace VoiceReset.Api.Voice;
 /// Contract:
 /// - No digit survives, written as a figure or as a run of number words. That covers a
 ///   verification code and the figures of an identifier or a ticket reference.
-/// - Anything spelled out a character at a time goes, with "C as in Charlie" spellings, email
-///   addresses, links and long unbroken strings.
+/// - Anything spelled out a character at a time goes, with "C as in Charlie" spellings, runs of
+///   "alpha bravo", letters written together ("AB"), email addresses, links and long unbroken strings.
+/// - The caller's line that gave an identifier or a code is replaced whole by
+///   <see cref="CallTranscript.CallerGave"/>, so a spelling no pattern here knows is not kept.
 /// - A caller's line that mentions a password, or asks for one to be set to something, is not
 ///   kept at all. Nor is the line the agent answered by warning against saying a password: the
 ///   model heard one where no pattern here would.
@@ -24,6 +26,9 @@ public static partial class TranscriptRedactor
     public const string PasswordMentioned = "[not kept: the caller may have said a password]";
     public const string AfterLink = "[not kept: caller speech is not written down once the reset link has been sent]";
     public const string NotMadeOut = "[the speech service could not make out what was said]";
+
+    public const string IdentifierGiven = "[redacted: the caller gave an account identifier]";
+    public const string CodeGiven = "[redacted: the caller gave a verification code]";
 
     private const int LongToken = 24;
 
@@ -43,7 +48,7 @@ public static partial class TranscriptRedactor
         /// <summary>"a" or "I": a word on its own, a letter beside another spelled character.</summary>
         WordLetter,
 
-        /// <summary>A number word: kept on its own ("one more try"), removed in a run.</summary>
+        /// <summary>A number word or "alpha": kept on its own ("one more try", "Mike"), removed in a run.</summary>
         NumberWord,
 
         /// <summary>One letter or digit that is not a word.</summary>
@@ -136,7 +141,12 @@ public static partial class TranscriptRedactor
             return core is "a" or "A" or "I" or "i" ? Kind.WordLetter : Kind.Character;
         }
 
-        return NumberWords.Contains(core) ? Kind.NumberWord : Kind.Plain;
+        if (SpokenAlphabet.IsLetterCluster(core))
+        {
+            return Kind.Character;
+        }
+
+        return NumberWords.Contains(core) || SpokenAlphabet.Words.Contains(core) ? Kind.NumberWord : Kind.Plain;
     }
 
     [GeneratedRegex(@"pass[\s-]*(?:word|code|phrase)|\bpin\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
